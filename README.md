@@ -65,7 +65,8 @@ LYNK_HELPER_REPOSITORY=https://github.com/xygd555/LynkTokenHelper
 
 ## 抓包与恢复
 
-- 内置 Go HTTPS 代理，仅监听 `127.0.0.1`。只解密 `lynkco.com`、`lynkco.com.cn` 及其子域，其他 HTTPS 连接透传。
+- 内置 Go HTTPS 代理，仅监听 `127.0.0.1`。解密 `lynkco.com`、`lynkco.com.cn` 及其子域，以及 `lynkco-user-api.geely.com`。其他 HTTPS 连接透传。
+- 新增单个抓包域名时，在 `capture.go` 的 `lynkHost` 函数中将主机名加到 `switch host` 的 `case`，再运行 `./build.ps1` 重新构建。
 - 开始抓取前备份 Windows 原代理；完成、取消、超时或退出时恢复。主进程异常退出时，由独立守护进程尝试恢复，下一次启动也会检查。若用户或其他软件修改了代理，则保留其新设置。
 - 停电或强制结束所有进程后，可重新运行工具恢复，也可执行 `LynkSignTokenHelper-windows-x64.exe --restore-proxy`。仍无法恢复时，在 Windows“设置 → 网络和 Internet → 代理”中检查手动代理。
 - 支持直连和常见 HTTP 手动上游代理。PAC、仅 SOCKS 上游代理、HTTP 与 HTTPS 分别使用不同代理暂不支持，会在修改设置前提示。

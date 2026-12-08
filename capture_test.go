@@ -74,7 +74,18 @@ func TestCapturePairsDeviceAndPreservesBodies(t *testing.T) {
 }
 
 func TestCaptureDomainAndCredentialBoundaries(t *testing.T) {
-	for host, want := range map[string]bool{"app.lynkco.com:443": true, "LYNKCO.COM.CN": true, "lynkco.com.attacker.test": false, "fake-lynkco.com": false, "localhost": false} {
+	for host, want := range map[string]bool{
+		"app.lynkco.com:443":                      true,
+		"LYNKCO.COM.CN":                           true,
+		"lynkco-user-api.geely.com":               true,
+		"LYNKCO-USER-API.GEELY.COM.:443":          true,
+		"sub.lynkco-user-api.geely.com":           false,
+		"lynkco-user-api.geely.com.attacker.test": false,
+		"api.geely.com":                           false,
+		"lynkco.com.attacker.test":                false,
+		"fake-lynkco.com":                         false,
+		"localhost":                               false,
+	} {
 		if lynkHost(host) != want {
 			t.Fatalf("domain boundary: %s", host)
 		}

@@ -20,6 +20,10 @@ func lynkHost(host string) bool {
 		host = h
 	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	switch host {
+	case "lynkco-user-api.geely.com":
+		return true
+	}
 	for _, domain := range []string{"lynkco.com", "lynkco.com.cn"} {
 		if host == domain || strings.HasSuffix(host, "."+domain) {
 			return true
