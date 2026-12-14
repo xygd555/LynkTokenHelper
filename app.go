@@ -46,6 +46,7 @@ type app struct {
 	ca             *tls.Certificate
 	panel          *panelClient
 	proxy          *captureProxy
+	lastProxy      *proxyBackup
 	status         appStatus
 	candidates     []credential
 	confirmationID string
@@ -202,7 +203,12 @@ func (a *app) execute(ctx context.Context, action string, input actionInput) err
 	case "start":
 		err = a.startCapture()
 	case "stop", "restore":
-		err = a.stopCapture(false)
+		if action == "restore" && a.proxy == nil {
+			// A delayed system update can reapply our proxy after automatic cleanup.
+			err = restoreProxyManually(a.dir, a.lastProxy)
+		} else {
+			err = a.stopCapture(false)
+		}
 		if err == nil {
 			a.mu.Lock()
 			a.status.Message = "已停止获取，原代理配置已恢复。"
@@ -331,12 +337,14 @@ func (a *app) startCapture() error {
 	if err != nil {
 		return fmt.Errorf("启动本地代理失败")
 	}
-	if err = activateProxy(a.dir, settings, proxy.address()); err != nil {
+	backup := newProxyBackup(settings, proxy.address())
+	if err = activateProxy(a.dir, backup); err != nil {
 		proxy.close()
 		return err
 	}
 	a.mu.Lock()
 	a.proxy = proxy
+	a.lastProxy = &backup
 	a.confirmationID = ""
 	a.status.ConfirmationRequired = false
 	a.status.Submission = ""
@@ -367,7 +375,11 @@ func (a *app) startCapture() error {
 }
 
 func (a *app) stopCapture(graceful bool) error {
-	if err := restoreProxy(a.dir); err != nil {
+	var fallback *proxyBackup
+	if a.proxy != nil {
+		fallback = a.lastProxy
+	}
+	if err := restoreProxyUsing(a.dir, fallback, readProxy, writeProxy); err != nil {
 		return err
 	}
 	if a.timer != nil {

@@ -34,7 +34,17 @@ type internetOptionList struct {
 }
 
 func readProxy() (proxySettings, error) {
-	options := []internetOption{{Option: 1}, {Option: 2}, {Option: 3}, {Option: 4}}
+	// Read the user's configured flags, including automatic detection.
+	const internetPerConnFlagsUI = 10
+	settings, err := queryProxy(internetPerConnFlagsUI)
+	if err != nil {
+		return queryProxy(1)
+	}
+	return settings, nil
+}
+
+func queryProxy(flagsOption uint32) (proxySettings, error) {
+	options := []internetOption{{Option: flagsOption}, {Option: 2}, {Option: 3}, {Option: 4}}
 	list := internetOptionList{Count: uint32(len(options)), Options: &options[0]}
 	list.Size = uint32(unsafe.Sizeof(list))
 	size := list.Size
@@ -76,6 +86,8 @@ func writeProxy(settings proxySettings) error {
 	if ok == 0 {
 		return fmt.Errorf("更新 Windows 代理设置失败")
 	}
+	// Notify other WinINet instances as well as refreshing this process.
+	_, _, _ = setOption.Call(0, 95, 0, 0)
 	_, _, _ = setOption.Call(0, 39, 0, 0)
 	_, _, _ = setOption.Call(0, 37, 0, 0)
 	return nil

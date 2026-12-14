@@ -47,7 +47,12 @@ func main() {
 		return
 	}
 	defer unlock()
-	if err := restoreProxy(*dir); err != nil {
+	if *restore {
+		err = restoreProxyManually(*dir, nil)
+	} else {
+		err = restoreProxy(*dir)
+	}
+	if err != nil {
 		report("恢复代理失败：" + err.Error())
 		return
 	}
