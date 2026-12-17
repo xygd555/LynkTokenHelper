@@ -38,6 +38,21 @@ internal static partial class WpfTests
             try
             {
                 if (args.Length > 0 && args[0] == "--scan-runtime") ActualRuntimeScan(args.Skip(1).ToArray());
+                else if (args.Length > 0 && args[0] == "--capture-mode")
+                {
+                    output = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "wpf-capture-mode"));
+                    Directory.CreateDirectory(output);
+                    CaptureModeWorkflow();
+                    Console.WriteLine("读取主模式、模式切换、按钮显隐及无滚动布局验证通过。");
+                }
+                else if (args.Length > 0 && args[0] == "--main-workflows")
+                {
+                    output = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "wpf-main-workflows"));
+                    expectedDefaultServer = "";
+                    Directory.CreateDirectory(output);
+                    CaptureModeWorkflow(); MiniProgramUI(); MiniProgramLoginReminder(); SmallWorkArea();
+                    Console.WriteLine("模式切换、小程序按钮及小窗口主流程验证通过。");
+                }
                 else if (args.Length > 0 && args[0] == "--core-cache")
                 {
                     output = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "wpf-core-cache"));
@@ -83,6 +98,7 @@ internal static partial class WpfTests
                         MiniProgramLoginReminder();
                         ImportantNoticeWorkflow();
                         }
+                        CaptureModeWorkflow();
                         LocalCaptureWorkflow();
                         ActualLocalCorePipe();
                         LoginLayout();
@@ -151,7 +167,13 @@ internal static partial class WpfTests
         Until(() => operation.Status == DispatcherOperationStatus.Completed);
         Pump();
     }
-    private static void Acknowledge(MainWindow window)
+        private static void UseProxyMode(MainWindow window)
+        {
+            Until(() => Control<Button>(window, "ProxyModeButton").IsEnabled);
+            if (Text(window, "PanelModeTitle") == "读取状态") Click(window, "ProxyModeButton");
+            Until(() => Text(window, "PanelModeTitle") == "抓包状态");
+        }
+        private static void Acknowledge(MainWindow window)
     {
         Check(Control<Grid>(window, "ImportantOverlay").Visibility == Visibility.Visible, "important notice not visible");
         Click(window, "ImportantConfirmButton");
@@ -325,6 +347,7 @@ internal static partial class WpfTests
             Until(() => Control<FrameworkElement>(window, "MainView").IsVisible);
             Check(!core.Snapshot.state.logged_in && core.Snapshot.state.local_only, "local capture logged in to a panel");
             Check(Text(window, "ServerAddress").Contains("仅本地"), "local mode is not labelled");
+            UseProxyMode(window);
             Check(!Control<FrameworkElement>(window, "SubmitActions").IsVisible && !Control<Button>(window, "SubmitButton").IsEnabled, "local mode permits upload");
             Click(window, "InstallButton");
             Click(window, "StartButton");
@@ -515,7 +538,39 @@ internal static partial class WpfTests
         window.Close();
         Until(() => !window.IsVisible);
     }
-    private static void NativeWorkflow()
+        private static void CaptureModeWorkflow()
+        {
+            var core = new FakeCore();
+            var window = new MainWindow(core, workArea: () => new Rect(0, 0, 1400, 1000));
+            window.Show();
+            Until(() => core.Started);
+            core.Snapshot.state.local_only = core.Snapshot.state.trusted = true;
+            core.Emit();
+            Until(() => Control<FrameworkElement>(window, "MainView").IsVisible);
+            WaitForRender();
+            Check(Text(window, "PanelModeTitle") == "读取状态", "read cache is not the default primary mode");
+            Check(Grid.GetColumn(Control<Button>(window, "ReadModeButton")) == 0 && Grid.GetColumn(Control<Button>(window, "ProxyModeButton")) == 1, "capture mode buttons did not exchange positions");
+            Check(!Control<Button>(window, "MiniProgramButton").IsVisible && !Control<Button>(window, "MiniProgramButton").IsEnabled, "read mode still exposes mini program launch");
+            Check(!Control<FrameworkElement>(window, "CertificateSection").IsVisible && !Control<FrameworkElement>(window, "Metrics").IsVisible, "read mode retained proxy-only sections");
+            CheckMainFits(window);
+            Capture(window, "wpf-read-primary-100");
+            Click(window, "StartButton");
+            Until(() => Control<TextBox>(window, "Token").Text == "rt_read_synthetic");
+            Check(core.Commands.Last() == "read" && !core.Commands.Contains("start"), "primary read action invoked capture instead");
+            Check(!Control<Button>(window, "MiniProgramButton").IsVisible, "read result restored mini program launch");
+            UseProxyMode(window);
+            WaitForRender();
+            Check(Control<Button>(window, "MiniProgramButton").IsVisible && Control<Button>(window, "MiniProgramButton").IsEnabled, "proxy mode did not restore mini program launch");
+            Check(Control<FrameworkElement>(window, "CertificateSection").IsVisible && Control<FrameworkElement>(window, "Metrics").IsVisible, "proxy mode did not restore its status sections");
+            CheckMainFits(window);
+            Capture(window, "wpf-proxy-no-scroll-100");
+            Click(window, "ReadModeButton");
+            Until(() => Text(window, "PanelModeTitle") == "读取状态");
+            Check(!Control<Button>(window, "MiniProgramButton").IsVisible, "returning to read mode exposed mini program launch");
+            CheckMainFits(window);
+            window.Close(); Until(() => !window.IsVisible);
+        }
+        private static void NativeWorkflow()
     {
         var core = new FakeCore();
         var window = new MainWindow(core, workArea: () => new Rect(0, 0, 1400, 1000));
@@ -549,6 +604,7 @@ internal static partial class WpfTests
         Until(() => Control<ScrollViewer>(window, "MainView").Visibility == Visibility.Visible);
         Check(Control<PasswordBox>(window, "Password").Password == "" && Control<TextBox>(window, "VisiblePassword").Text == "", "submitted password retained in UI");
         Check(window.Width == 1040 && window.Height == 720 && window.ResizeMode == ResizeMode.CanMinimize, "main window is not fixed");
+        UseProxyMode(window);
         Check(!Control<Button>(window, "StartButton").IsEnabled && Control<Button>(window, "InstallButton").Visibility == Visibility.Visible, "certificate prerequisite not expressed");
         Capture(window, "wpf-ready-100");
         Click(window, "InstallButton");
@@ -811,6 +867,7 @@ internal static partial class WpfTests
         core.Snapshot.state.username = "测试用户";
         core.Snapshot.state.server_address = "https://sign.example.com";
         core.Emit();
+        UseProxyMode(window);
         Until(() => Control<Button>(window, "MiniProgramButton").IsEnabled);
         WaitForRender();
         Rect buttonBounds = Bounds(window, "MiniProgramButton");
@@ -873,8 +930,10 @@ internal static partial class WpfTests
             core.Snapshot.state.logged_in = core.Snapshot.state.trusted = true;
             core.Snapshot.state.server_address = "https://sign.example.com";
             if (scenario == "local") { core.Snapshot.state.logged_in = false; core.Snapshot.state.local_only = true; core.Snapshot.state.server_address = null; }
-            core.Snapshot.state.capturing = scenario != "not-capturing";
             if (scenario == "old-token") { core.Snapshot.token = "rt_previous_synthetic"; core.Snapshot.state.captured_at = "2026-10-15T09:00:00+08:00"; }
+            core.Emit();
+            UseProxyMode(window);
+            core.Snapshot.state.capturing = scenario != "not-capturing";
             core.Emit();
             Until(() => Control<Button>(window, "MiniProgramButton").IsEnabled);
             Click(window, "MiniProgramButton");
@@ -984,6 +1043,7 @@ internal static partial class WpfTests
             core.Snapshot.state.username = "测试用户";
             core.Snapshot.state.server_address = "https://sign.example.com";
             core.Emit();
+            UseProxyMode(window);
             Until(() => Control<Button>(window, "MiniProgramButton").IsEnabled);
             core.Snapshot.state.capturing = true;
             core.Emit(); Pump();
@@ -1066,7 +1126,7 @@ internal static partial class WpfTests
             switch (action)
             {
                 case "capture/local":
-                    Snapshot.state = new AppState { local_only = true, message = "仅本地抓包，凭据不会上传。" };
+                    Snapshot.state = new AppState { local_only = true, message = "仅本地获取，凭据不会上传。" };
                     Snapshot.token = Snapshot.device_id = null;
                     break;
                 case "login/captcha":
@@ -1107,6 +1167,12 @@ internal static partial class WpfTests
                     break;
                 case "certificate/install": Snapshot.state.trusted = true; break;
                 case "start": Snapshot.state.capturing = true; Snapshot.state.message = "等待领克登录流量，请点击工具里的“打开领克小程序”。未获取到凭据时，请登录或退出账号后重新登录。"; break;
+                case "read":
+                    Snapshot.state.capturing = false;
+                    Snapshot.state.captured_at = "2026-10-15T09:32:08+08:00";
+                    Snapshot.state.candidates = new[] { new CandidateInfo { id = "0", source = "微信缓存" } };
+                    Snapshot.token = "rt_read_synthetic"; Snapshot.device_id = null;
+                    break;
                 case "stop": Snapshot.state.capturing = false; break;
                 case "submit":
                     Snapshot.state.selected_candidate = Snapshot.selected;

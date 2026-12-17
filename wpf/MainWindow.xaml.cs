@@ -32,7 +32,7 @@ namespace LynkSignTokenHelper
         private long pendingId;
         private string lastAction;
         private string candidateSignature = "";
-        private bool readMode;
+        private bool readMode = true;
         private readonly DispatcherTimer toastTimer;
         private readonly DispatcherTimer miniProgramCaptureTimer;
         private readonly DispatcherTimer captchaTimer;
@@ -230,7 +230,7 @@ namespace LynkSignTokenHelper
                 BackButton.Visibility = state.logged_in || state.local_only ? Visibility.Visible : Visibility.Hidden;
                 BackButton.IsEnabled = !busy;
                 UpdateLoginNotice();
-                ServerAddress.Text = state.local_only ? "仅本地抓包 · 凭据不会上传" : state.server_address ?? "";
+                ServerAddress.Text = state.local_only ? "仅本地获取 · 凭据不会上传" : state.server_address ?? "";
                 ServerAddress.ToolTip = ServerAddress.Text;
                 AccountName.Text = state.local_only ? "" : state.username ?? "";
                 SwitchButton.Content = state.local_only ? "登录服务器" : "切换服务器";
@@ -238,7 +238,7 @@ namespace LynkSignTokenHelper
                 bool reading = readMode && busy && lastAction == "read";
                 bool waiting = readMode ? reading : state.capturing;
                 PanelModeTitle.Text = readMode ? "读取状态" : "抓包状态";
-                ProxyModeButton.IsEnabled = ReadModeButton.IsEnabled = alive && !busy && !state.capturing && !closeRequested;
+                ProxyModeButton.IsEnabled = ReadModeButton.IsEnabled = alive && !busy && !state.capturing && !openingMiniProgram && !closeRequested;
                 ProxyModeButton.Background = Brush(readMode ? "Transparent" : "#3385BAFF");
                 ProxyModeButton.Foreground = Brush(readMode ? "#B2BBC9" : "#C7D4E8");
                 ReadModeButton.Background = Brush(readMode ? "#3385BAFF" : "Transparent");
@@ -273,9 +273,13 @@ namespace LynkSignTokenHelper
                 StartButton.Style = (Style)FindResource(captured ? typeof(Button) : (object)"Primary");
                 StartButton.IsEnabled = alive && !busy && !state.confirmation_required && (readMode || state.trusted);
                 StopButton.IsEnabled = alive && !busy;
-                MiniProgramButton.IsEnabled = alive && !busy && !openingMiniProgram;
+                MiniProgramButton.Visibility = Show(!readMode);
+                ActionsRow.Height = new GridLength(readMode ? 48 : 96);
+                MiniProgramSpacingRow.Height = new GridLength(readMode ? 0 : 8);
+                MiniProgramRow.Height = new GridLength(readMode ? 0 : 40);
+                MiniProgramButton.IsEnabled = !readMode && alive && !busy && !openingMiniProgram;
                 MiniProgramButtonText.Text = openingMiniProgram ? "正在打开…" : "打开领克小程序";
-                MiniProgramButton.ToolTip = readMode ? "打开领克小程序刷新微信缓存；登录后可再次读取" : "已打开时会先关闭领克窗口，再重新打开；请先登录电脑版微信";
+                MiniProgramButton.ToolTip = "已打开时会先关闭领克窗口，再重新打开；请先登录电脑版微信";
                 CertificateSection.Visibility = Show(!readMode);
                 CertificateRow.Height = readMode ? new GridLength(0) : new GridLength(72);
                 CertificateStatus.Text = state.trusted ? "已安装 · 当前用户" : "尚未安装";
@@ -283,7 +287,7 @@ namespace LynkSignTokenHelper
                 InstallButton.Visibility = Show(!state.trusted);
                 InstallButton.IsEnabled = alive && !busy && !state.capturing;
                 CaptureGuide.Text = readMode
-                    ? captured ? "已读取缓存凭据；可复制使用或提交。重新读取会更新凭据。" : "点击「立即读取」解密本机微信缓存；需要电脑微信已登录并打开过领克小程序。"
+                    ? captured ? "已读取缓存凭据；可复制使用或提交。重新读取会更新凭据。" : "点击「立即读取」直接解密本机微信缓存，无需打开小程序、证书或代理。"
                     : !state.trusted ? "安装证书并登录电脑微信，再开始抓取并点击打开小程序。" : state.capturing ? "点击打开小程序；未获取到凭据时，登录或退出账号后重新登录。" : captured ? "可在抓取结果中复制 Token；重新抓取可更新凭据。" : "先登录电脑微信，开始抓取后点击打开领克小程序。";
                 ResultHint.Visibility = Show(state.local_only || !captured || state.capturing);
                 ResultHint.Text = state.local_only ? "凭据仅保留在本机内存中，可复制使用" : state.capturing ? "抓到凭据后会自动提交" : "获取后自动提交到服务器";
@@ -328,7 +332,7 @@ namespace LynkSignTokenHelper
             if (readMode)
             {
                 title = "可以读取缓存";
-                body = "确认电脑微信已登录并打开过领克小程序，然后点击「立即读取」。";
+                body = "电脑微信已登录且已有缓存时，点击「立即读取」即可，无需打开小程序。";
                 icon = "key";
             }
             else
@@ -622,7 +626,7 @@ namespace LynkSignTokenHelper
         {
             if (read == readMode) return;
             // 抓包进行中不允许切换；先停止抓取再切换。
-            if (!alive || Busy || (snapshot?.state.capturing == true) || closeRequested) { Render(); return; }
+            if (!alive || Busy || openingMiniProgram || (snapshot?.state.capturing == true) || closeRequested) { Render(); return; }
             readMode = read;
             Render();
         }
@@ -648,7 +652,7 @@ namespace LynkSignTokenHelper
         private void RemoveClicked(object sender, RoutedEventArgs args) => Send("certificate/remove");
         private async void MiniProgramClicked(object sender, RoutedEventArgs args)
         {
-            if (!MiniProgramButton.IsEnabled || openingMiniProgram) return;
+            if (readMode || !MiniProgramButton.IsEnabled || openingMiniProgram) return;
             CancelMiniProgramReminder();
             int captureGeneration = miniProgramCaptureGeneration;
             miniProgramCaptureAt = snapshot?.state.captured_at;

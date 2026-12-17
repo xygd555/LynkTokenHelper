@@ -85,6 +85,7 @@ internal static partial class WpfTests
         Until(() => core.Started);
         core.Snapshot.state.local_only = core.Snapshot.state.trusted = true;
         core.Emit();
+        UseProxyMode(window);
         Until(() => Control<Button>(window, "MiniProgramButton").IsEnabled);
         Click(window, "MiniProgramButton");
         window.Close(); Pump();
@@ -96,7 +97,7 @@ internal static partial class WpfTests
         window = new MainWindow(core, miniProgramLauncher: launcher);
         window.Show(); Until(() => core.Started);
         core.Snapshot.state.local_only = core.Snapshot.state.trusted = true;
-        core.Emit(); Until(() => Control<Button>(window, "MiniProgramButton").IsEnabled);
+        core.Emit(); UseProxyMode(window); Until(() => Control<Button>(window, "MiniProgramButton").IsEnabled);
         Click(window, "MiniProgramButton"); window.Close();
         launcher.Pending.SetException(new InvalidOperationException("模拟恢复失败，请重新打开微信。"));
         CheckImportantNotice(window, "恢复失败");

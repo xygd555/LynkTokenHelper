@@ -83,20 +83,20 @@
             </Grid>
             <TextBlock x:Name="LoginNotice" Foreground="#EDB5B7" FontSize="12" LineHeight="18" VerticalAlignment="Center" Visibility="Hidden" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
           </Grid>
-          <Button x:Name="LocalCaptureButton" Content="无需登录，仅本地抓包" Height="40" Margin="0,8,0,0" Click="LocalCaptureClicked" IsEnabled="False" AutomationProperties.Name="无需登录，仅本地抓包" />
+          <Button x:Name="LocalCaptureButton" Content="无需登录，仅本地获取" Height="40" Margin="0,8,0,0" Click="LocalCaptureClicked" IsEnabled="False" AutomationProperties.Name="无需登录，仅本地获取" />
           <TextBlock x:Name="LocalCaptureHint" Text="只获取并复制 Token，不上传到服务器" Foreground="{StaticResource MutedBrush}" FontSize="12" LineHeight="18" Margin="0,6,0,0" HorizontalAlignment="Center" />
         </StackPanel>
       </Border>
       </ScrollViewer>
     </Grid>
-    <ScrollViewer x:Name="MainView" Visibility="Collapsed" Padding="26,14,26,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="MainView" Visibility="Collapsed" Padding="26,0,26,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <Grid MinHeight="{Binding ViewportHeight, ElementName=MainView}">
         <Grid.RowDefinitions>
-          <RowDefinition Height="70" />
+          <RowDefinition Height="80" />
           <RowDefinition Height="*" />
           <RowDefinition Height="62" />
         </Grid.RowDefinitions>
-        <Grid Grid.Row="0" Margin="0,0,0,18">
+        <Grid Grid.Row="0" Margin="0,10,0,18">
           <Grid.ColumnDefinitions>
             <ColumnDefinition />
             <ColumnDefinition Width="Auto" />
@@ -113,7 +113,7 @@
             <Button x:Name="SwitchButton" Content="切换服务器" Style="{StaticResource Subtle}" Click="SwitchClicked" />
           </StackPanel>
         </Grid>
-        <Grid x:Name="Workbench" Grid.Row="1" Margin="0,0,0,18">
+        <Grid x:Name="Workbench" Grid.Row="1" Margin="0,0,0,8">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -123,14 +123,14 @@
             <ColumnDefinition Width="28" />
             <ColumnDefinition />
           </Grid.ColumnDefinitions>
-          <Border x:Name="CapturePanel" Grid.Column="0" VerticalAlignment="Top" Background="#2A2E36" BorderBrush="#12FFFFFF" BorderThickness="1" CornerRadius="13" Padding="18">
+          <Border x:Name="CapturePanel" Grid.Column="0" VerticalAlignment="Top" Background="#2A2E36" BorderBrush="#12FFFFFF" BorderThickness="1" CornerRadius="13" Padding="16">
             <Grid x:Name="CaptureGrid">
               <Grid.RowDefinitions>
                 <RowDefinition Height="24" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="120" />
                 <RowDefinition x:Name="MetricsRow" Height="56" />
-                <RowDefinition Height="104" />
+                <RowDefinition x:Name="ActionsRow" Height="96" />
                 <RowDefinition x:Name="CertificateRow" Height="72" />
                 <RowDefinition Height="72" />
               </Grid.RowDefinitions>
@@ -140,14 +140,14 @@
                   <TextBlock x:Name="CaptureBadge" Text="待开始" FontSize="12" Foreground="#B2BBC9" />
                 </Border>
               </Grid>
-              <Border x:Name="ModeSwitchHost" Grid.Row="1" CornerRadius="7" Background="#1C2027" BorderBrush="#30FFFFFF" BorderThickness="1" Margin="0,8,0,10" Padding="3">
+              <Border x:Name="ModeSwitchHost" Grid.Row="1" CornerRadius="7" Background="#1C2027" BorderBrush="#30FFFFFF" BorderThickness="1" Margin="0,8,0,8" Padding="3">
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition />
                     <ColumnDefinition />
                   </Grid.ColumnDefinitions>
-                  <Button x:Name="ProxyModeButton" Content="抓包模式" FontSize="12" Padding="0" MinHeight="28" Background="#3385BAFF" Foreground="#C7D4E8" Click="ProxyModeClicked" ToolTip="通过本地代理拦截领克登录流量获取 Token" AutomationProperties.Name="抓包模式" />
-                  <Button x:Name="ReadModeButton" Grid.Column="1" Content="读取缓存" FontSize="12" Padding="0" MinHeight="28" Background="Transparent" Foreground="#B2BBC9" Click="ReadModeClicked" ToolTip="解密本机微信小程序缓存获取 Token，无需证书与代理" AutomationProperties.Name="读取缓存模式" />
+                  <Button x:Name="ReadModeButton" Content="读取缓存" FontSize="12" Padding="0" MinHeight="28" Background="#3385BAFF" Foreground="#C7D4E8" Click="ReadModeClicked" ToolTip="直接解密本机微信缓存获取 Token，无需打开小程序、证书与代理" AutomationProperties.Name="读取缓存模式" />
+                  <Button x:Name="ProxyModeButton" Grid.Column="1" Content="抓包模式" FontSize="12" Padding="0" MinHeight="28" Background="Transparent" Foreground="#B2BBC9" Click="ProxyModeClicked" ToolTip="通过本地代理拦截领克登录流量获取 Token" AutomationProperties.Name="抓包模式" />
                 </Grid>
               </Border>
               <StackPanel Grid.Row="2" VerticalAlignment="Center">
@@ -175,11 +175,11 @@
                   <TextBlock Text="领克请求" Style="{StaticResource Muted}" HorizontalAlignment="Center" />
                 </StackPanel>
               </Grid>
-              <Grid Grid.Row="4" Margin="0,8">
+              <Grid Grid.Row="4" Margin="0,4">
                 <Grid.RowDefinitions>
                   <RowDefinition Height="40" />
-                  <RowDefinition Height="8" />
-                  <RowDefinition Height="40" />
+                  <RowDefinition x:Name="MiniProgramSpacingRow" Height="8" />
+                  <RowDefinition x:Name="MiniProgramRow" Height="40" />
                 </Grid.RowDefinitions>
                 <Button x:Name="StartButton" Style="{StaticResource Primary}" Click="StartClicked" IsEnabled="False">
                   <StackPanel Orientation="Horizontal">
@@ -220,7 +220,7 @@
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock Text="抓取结果" FontSize="23" FontWeight="SemiBold" />
+                <TextBlock Text="凭据结果" FontSize="23" FontWeight="SemiBold" />
                 <TextBlock x:Name="ResultHint" Text="获取后自动提交到服务器" Style="{StaticResource Muted}" Margin="0,4,0,0" />
               </StackPanel>
               <Button x:Name="CopyTokenButton" Grid.Column="1" VerticalAlignment="Top" Click="CopyTokenClicked" IsEnabled="False">
@@ -240,7 +240,7 @@
             </Grid>
             <Grid>
               <TextBox x:Name="Token" Height="136" IsReadOnly="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" FontFamily="Consolas" FontSize="14" Foreground="#DCE9FF" Background="#191E26" BorderBrush="#1CFFFFFF" Padding="15,13" AutomationProperties.Name="捕获的 Refresh Token" />
-              <TextBlock x:Name="TokenPlaceholder" Text="抓到的 refresh token 会显示在这里" Foreground="#8795AA" Margin="16,15,16,0" IsHitTestVisible="False" />
+              <TextBlock x:Name="TokenPlaceholder" Text="获取到的 refresh token 会显示在这里" Foreground="#8795AA" Margin="16,15,16,0" IsHitTestVisible="False" />
             </Grid>
             <Grid Margin="0,9,0,12">
               <Grid.ColumnDefinitions>
