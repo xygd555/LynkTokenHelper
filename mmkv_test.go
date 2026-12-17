@@ -144,11 +144,11 @@ func TestReadMMKVKeyDerivation(t *testing.T) {
 }
 
 func TestValidMMKVTokenRejectsExpiredAndMissingExpiry(t *testing.T) {
-	now := time.Now().Unix()
-	if !validMMKVToken(mmkvToken{token: testToken(), expireAt: now + 60}) {
+	nowMs := time.Now().UnixMilli()
+	if !validMMKVToken(mmkvToken{token: testToken(), expireAt: nowMs + 60000}) {
 		t.Fatal("valid candidate was rejected")
 	}
-	if validMMKVToken(mmkvToken{token: testToken(), expireAt: now - 60}) {
+	if validMMKVToken(mmkvToken{token: testToken(), expireAt: nowMs - 60000}) {
 		t.Fatal("expired candidate was accepted")
 	}
 	if validMMKVToken(mmkvToken{token: testToken(), expireAt: 0}) {
@@ -174,6 +174,38 @@ func TestMMKVCredentialsRejectsMalformedTokens(t *testing.T) {
 	values := mmkvCredentials(map[string][]byte{"login": []byte(spaced)})
 	if len(values) != 1 || values[0].Token != testToken() {
 		t.Fatalf("token surrounded by spaces should be trimmed and accepted: %#v", values)
+	}
+}
+
+func TestMMKVExpireMillisHandlesSecondsAndMilliseconds(t *testing.T) {
+	nowMs := time.Now().UnixMilli()
+	// 13 位毫秒（真实微信格式）
+	if got := mmkvExpireMillis(float64(nowMs + 3600000)); got <= nowMs {
+		t.Fatalf("millisecond expiry should be in the future: %d", got)
+	}
+	// 秒值自动转毫秒
+	seconds := float64(time.Now().Add(time.Hour).Unix())
+	if got := mmkvExpireMillis(seconds); got <= nowMs {
+		t.Fatalf("second expiry should convert to future milliseconds: %d", got)
+	}
+	// 超过 2100 年或非法值
+	if mmkvExpireMillis(float64(4102444800001)) != 0 || mmkvExpireMillis("bad") != 0 || mmkvExpireMillis(float64(-1)) != 0 {
+		t.Fatal("invalid expiry should return 0")
+	}
+}
+
+// TestMMKVRealWorldAuthToken 模拟真实 authToken 值：2 字节类型前缀 +
+// {"data":"<嵌套JSON字符串>","dataType":"String"}，refreshExpireAt 为毫秒。
+func TestMMKVRealWorldAuthToken(t *testing.T) {
+	future := time.Now().Add(30 * 24 * time.Hour).UnixMilli()
+	inner := fmt.Sprintf(`{"token":"%s","refreshToken":"%s","refreshExpireAt":%d,"expireAt":%d}`,
+		"c3ede319-6852-44f0-a756-71ec3da42669", testToken(), future, future-2592000000)
+	outer := fmt.Sprintf(`{"data":%q,"dataType":"String"}`, inner)
+	// 值前有 2 字节 MMKV 类型前缀，JSON 起点不在偏移 0
+	value := append([]byte{0x00, 0x02}, outer...)
+	values := mmkvCredentials(map[string][]byte{"authToken": value})
+	if len(values) != 1 || values[0].Token != testToken() {
+		t.Fatalf("real-world nested authToken was not extracted: %#v", values)
 	}
 }
 
@@ -206,14 +238,18 @@ func TestDecodeMMKVMapStructuralErrors(t *testing.T) {
 
 func TestScanBasesExtractsAppletStorages(t *testing.T) {
 	root := t.TempDir()
-	future := time.Now().Add(time.Hour).Unix()
+	future := time.Now().Add(time.Hour).UnixMilli()
 	appid := "wx4e8c1172fe132106"
-	storageDir := filepath.Join(root, "WeChat Files", "wxid_test", "applet", "local", appid)
-	if err := os.MkdirAll(storageDir, 0700); err != nil {
-		t.Fatal(err)
+	// 真实结构：usrmmkvstorage0/1 是目录，主文件名 = appid
+	storage0 := filepath.Join(root, "WeChat Files", "wxid_test", "applet", "local", appid, "usrmmkvstorage0")
+	storage1 := filepath.Join(root, "WeChat Files", "wxid_test", "applet", "local", appid, "usrmmkvstorage1")
+	for _, dir := range []string{storage0, storage1} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	writeTestMMKV(t, storageDir, appid, "usrmmkvstorage0", map[string][]byte{"login": testTokenJSON(future)}, nil)
-	writeTestMMKV(t, storageDir, appid, "usrmmkvstorage1", map[string][]byte{"login": testTokenJSON(future + 1)}, nil)
+	writeTestMMKV(t, storage0, appid, appid, map[string][]byte{"login": testTokenJSON(future)}, nil)
+	writeTestMMKV(t, storage1, appid, appid, map[string][]byte{"login": testTokenJSON(future + 1)}, nil)
 	values, err := scanBases(context.Background(), []string{root})
 	if err != nil {
 		t.Fatal(err)
@@ -225,13 +261,13 @@ func TestScanBasesExtractsAppletStorages(t *testing.T) {
 
 func TestScanBasesIgnoresOtherAppIDs(t *testing.T) {
 	root := t.TempDir()
-	future := time.Now().Add(time.Hour).Unix()
+	future := time.Now().Add(time.Hour).UnixMilli()
 	appid := "wx1111111111111111"
-	storageDir := filepath.Join(root, "applet", "local", appid)
+	storageDir := filepath.Join(root, "applet", "local", appid, "usrmmkvstorage0")
 	if err := os.MkdirAll(storageDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeTestMMKV(t, storageDir, appid, "usrmmkvstorage0", map[string][]byte{"login": testTokenJSON(future)}, nil)
+	writeTestMMKV(t, storageDir, appid, appid, map[string][]byte{"login": testTokenJSON(future)}, nil)
 	_, err := scanBases(context.Background(), []string{root})
 	if err == nil || !strings.Contains(err.Error(), "未找到领克小程序缓存") {
 		t.Fatalf("non-whitelisted appid should not be scanned: %v", err)
@@ -242,11 +278,11 @@ func TestReadFromCachePublishesLocalCredentials(t *testing.T) {
 	root := t.TempDir()
 	future := time.Now().Add(time.Hour).Unix()
 	appid := "wx4e8c1172fe132106"
-	storageDir := filepath.Join(root, "applet", "local", appid)
+	storageDir := filepath.Join(root, "applet", "local", appid, "usrmmkvstorage0")
 	if err := os.MkdirAll(storageDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeTestMMKV(t, storageDir, appid, "usrmmkvstorage0", map[string][]byte{"login": testTokenJSON(future)}, nil)
+	writeTestMMKV(t, storageDir, appid, appid, map[string][]byte{"login": testTokenJSON(future)}, nil)
 	previous := discoverWeChatBases
 	discoverWeChatBases = func() []string { return []string{root} }
 	defer func() { discoverWeChatBases = previous }()
@@ -275,11 +311,11 @@ func TestReadFromCacheSubmitsToPanel(t *testing.T) {
 	root := t.TempDir()
 	future := time.Now().Add(time.Hour).Unix()
 	appid := "wxc56f0ed70b24f43a"
-	storageDir := filepath.Join(root, "applet", "local", appid)
+	storageDir := filepath.Join(root, "applet", "local", appid, "usrmmkvstorage0")
 	if err := os.MkdirAll(storageDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeTestMMKV(t, storageDir, appid, "usrmmkvstorage0", map[string][]byte{"login": testTokenJSON(future)}, nil)
+	writeTestMMKV(t, storageDir, appid, appid, map[string][]byte{"login": testTokenJSON(future)}, nil)
 	previous := discoverWeChatBases
 	discoverWeChatBases = func() []string { return []string{root} }
 	defer func() { discoverWeChatBases = previous }()

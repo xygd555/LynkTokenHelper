@@ -45,7 +45,7 @@ var discoverWeChatBases = wechatScanBases
 
 type mmkvToken struct {
 	token    string
-	expireAt int64 // epoch 秒
+	expireAt int64 // epoch 毫秒
 }
 
 // scanWeChatCaches 扫描本机微信数据目录并提取缓存中的领克凭据。
@@ -87,7 +87,7 @@ func scanBases(ctx context.Context, bases []string) ([]credential, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		entries, err := readMMKV(path, filepath.Base(filepath.Dir(path)))
+		entries, err := readMMKV(path, filepath.Base(path))
 		if err != nil {
 			if decodeErr == nil {
 				decodeErr = err
@@ -117,7 +117,9 @@ var mmkvSkipDirs = map[string]bool{
 	"chatfiles": true, "msgattach": true, "db_storage": true, "filestorage": true,
 }
 
-// findAppletStorages 在根目录下查找 applet/local/{领克AppID}/usrmmkvstorage0/1。
+// findAppletStorages 查找领克小程序缓存主文件。
+// 真实目录结构：applet\local\{领克AppID}\usrmmkvstorage0|1\{AppID}
+// （usrmmkvstorage0/1 是目录，主文件名与 AppID 同名，伴生文件为 同名.crc）。
 func findAppletStorages(base string) []string {
 	var found []string
 	directories := 0
@@ -143,14 +145,10 @@ func findAppletStorages(base string) []string {
 		if !lynkAppletDir(entry.Name(), path) {
 			return nil
 		}
-		items, readErr := os.ReadDir(path)
-		if readErr != nil {
-			return nil
-		}
-		for _, item := range items {
-			lower := strings.ToLower(item.Name())
-			if (lower == "usrmmkvstorage0" || lower == "usrmmkvstorage1") && item.Type().IsRegular() {
-				found = append(found, filepath.Join(path, item.Name()))
+		for _, storage := range []string{"usrmmkvstorage0", "usrmmkvstorage1"} {
+			mainFile := filepath.Join(path, storage, entry.Name())
+			if info, statErr := os.Lstat(mainFile); statErr == nil && info.Mode().IsRegular() {
+				found = append(found, mainFile)
 			}
 		}
 		return nil
@@ -366,7 +364,7 @@ func collectMMKVTokens(value any, depth int, tokens *[]mmkvToken) {
 	case map[string]any:
 		if text, ok := typed["refreshToken"].(string); ok {
 			if token, valid := mmkvTokenShape(text); valid {
-				*tokens = append(*tokens, mmkvToken{token: token, expireAt: mmkvJSONMillis(typed["refreshExpireAt"])})
+				*tokens = append(*tokens, mmkvToken{token: token, expireAt: mmkvExpireMillis(typed["refreshExpireAt"])})
 			}
 		}
 		for _, nested := range typed {
@@ -399,15 +397,23 @@ func mmkvTokenShape(token string) (string, bool) {
 	return trimmed, true
 }
 
-// mmkvJSONMillis 解析 refreshExpireAt（epoch 秒，范围到 2100 年）。
-func mmkvJSONMillis(value any) int64 {
+// mmkvExpireMillis 解析 refreshExpireAt 为 epoch 毫秒。
+// 实测微信缓存中的 refreshExpireAt 为 13 位毫秒值；同时兼容秒值（自动 *1000）。
+func mmkvExpireMillis(value any) int64 {
 	number, ok := value.(float64)
-	if !ok || number < 0 || number > 4102444800 {
+	if !ok || number < 0 {
 		return 0
 	}
-	return int64(number)
+	millis := int64(number)
+	if millis > 0 && millis < 100000000000 { // 小于 1e11 视为 epoch 秒
+		millis *= 1000
+	}
+	if millis > 4102444800000 { // 超过 2100 年视为无效
+		return 0
+	}
+	return millis
 }
 
 func validMMKVToken(candidate mmkvToken) bool {
-	return candidate.expireAt*1000 > time.Now().UnixMilli()
+	return candidate.expireAt > time.Now().UnixMilli()
 }
