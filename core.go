@@ -149,9 +149,9 @@ func runCore(app *app, input io.Reader, output io.Writer) error {
 					}
 				case "command":
 					switch request.Action {
-					case "login", "login/captcha", "login/browser", "capture/local", "certificate/install", "certificate/remove", "start", "stop", "restore", "submit", "confirm", "cancel":
+					case "login", "login/captcha", "login/browser", "capture/local", "certificate/install", "certificate/remove", "start", "read", "stop", "restore", "submit", "confirm", "cancel":
 						state := app.currentStatus()
-						if (request.Action == "submit" && (state.Capturing || state.ConfirmationRequired)) || (request.Action == "start" && state.ConfirmationRequired) {
+						if (request.Action == "submit" && (state.Capturing || state.ConfirmationRequired)) || ((request.Action == "start" || request.Action == "read") && state.ConfirmationRequired) {
 							break
 						}
 						if request.Action == "submit" {

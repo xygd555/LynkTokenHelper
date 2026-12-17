@@ -124,22 +124,33 @@
             <ColumnDefinition />
           </Grid.ColumnDefinitions>
           <Border x:Name="CapturePanel" Grid.Column="0" VerticalAlignment="Top" Background="#2A2E36" BorderBrush="#12FFFFFF" BorderThickness="1" CornerRadius="13" Padding="18">
-            <Grid>
+            <Grid x:Name="CaptureGrid">
               <Grid.RowDefinitions>
                 <RowDefinition Height="24" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="120" />
-                <RowDefinition Height="56" />
+                <RowDefinition x:Name="MetricsRow" Height="56" />
                 <RowDefinition Height="104" />
-                <RowDefinition Height="72" />
+                <RowDefinition x:Name="CertificateRow" Height="72" />
                 <RowDefinition Height="72" />
               </Grid.RowDefinitions>
               <Grid Grid.Row="0">
-                <TextBlock Text="抓包状态" Foreground="#C3CBD7" />
+                <TextBlock x:Name="PanelModeTitle" Text="抓包状态" Foreground="#C3CBD7" />
                 <Border HorizontalAlignment="Right" CornerRadius="5" Background="#16FFFFFF" Padding="8,2">
                   <TextBlock x:Name="CaptureBadge" Text="待开始" FontSize="12" Foreground="#B2BBC9" />
                 </Border>
               </Grid>
-              <StackPanel Grid.Row="1" VerticalAlignment="Center">
+              <Border x:Name="ModeSwitchHost" Grid.Row="1" CornerRadius="7" Background="#1C2027" BorderBrush="#30FFFFFF" BorderThickness="1" Margin="0,8,0,10" Padding="3">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition />
+                  </Grid.ColumnDefinitions>
+                  <Button x:Name="ProxyModeButton" Content="抓包模式" FontSize="12" Padding="0" MinHeight="28" Background="#3385BAFF" Foreground="#C7D4E8" Click="ProxyModeClicked" ToolTip="通过本地代理拦截领克登录流量获取 Token" AutomationProperties.Name="抓包模式" />
+                  <Button x:Name="ReadModeButton" Grid.Column="1" Content="读取缓存" FontSize="12" Padding="0" MinHeight="28" Background="Transparent" Foreground="#B2BBC9" Click="ReadModeClicked" ToolTip="解密本机微信小程序缓存获取 Token，无需证书与代理" AutomationProperties.Name="读取缓存模式" />
+                </Grid>
+              </Border>
+              <StackPanel Grid.Row="2" VerticalAlignment="Center">
                 <Border Width="48" Height="48" CornerRadius="14" Background="#303B4A" HorizontalAlignment="Center" Margin="0,0,0,12">
                   <Path x:Name="StatusIcon" Data="{StaticResource Icon_shield_checkmark}" Fill="#85BAFF" Width="28" Height="28" Stretch="Uniform" RenderTransformOrigin="0.5,0.5">
                     <Path.RenderTransform>
@@ -150,7 +161,7 @@
                 <TextBlock x:Name="CaptureTitle" Text="准备获取" Height="28" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" />
                 <TextBlock x:Name="CaptureTime" Text="等待开始抓取" Height="22" Style="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,4,0,0" />
               </StackPanel>
-              <Grid x:Name="Metrics" Grid.Row="2" VerticalAlignment="Center">
+              <Grid x:Name="Metrics" Grid.Row="3" VerticalAlignment="Center">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition />
                   <ColumnDefinition />
@@ -164,7 +175,7 @@
                   <TextBlock Text="领克请求" Style="{StaticResource Muted}" HorizontalAlignment="Center" />
                 </StackPanel>
               </Grid>
-              <Grid Grid.Row="3" Margin="0,8">
+              <Grid Grid.Row="4" Margin="0,8">
                 <Grid.RowDefinitions>
                   <RowDefinition Height="40" />
                   <RowDefinition Height="8" />
@@ -184,7 +195,7 @@
                   </StackPanel>
                 </Button>
               </Grid>
-              <Border Grid.Row="4" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,16,0,0">
+              <Border x:Name="CertificateSection" Grid.Row="5" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,16,0,0">
                 <Grid VerticalAlignment="Top">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="32" />
@@ -199,7 +210,7 @@
                   <Button x:Name="InstallButton" Grid.Column="2" Content="安装" Padding="10,0" Margin="8,0,0,0" VerticalAlignment="Center" Click="InstallClicked" ToolTip="安装抓包证书" AutomationProperties.Name="安装抓包证书" />
                 </Grid>
               </Border>
-              <TextBlock x:Name="CaptureGuide" Grid.Row="5" Style="{StaticResource Muted}" Height="60" LineHeight="20" Margin="0,12,0,0" VerticalAlignment="Top" />
+              <TextBlock x:Name="CaptureGuide" Grid.Row="6" Style="{StaticResource Muted}" Height="60" LineHeight="20" Margin="0,12,0,0" VerticalAlignment="Top" />
             </Grid>
           </Border>
           <StackPanel x:Name="ResultPanel" Grid.Column="2" Margin="0,2,0,0">

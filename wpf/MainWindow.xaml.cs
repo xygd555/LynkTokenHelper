@@ -32,6 +32,7 @@ namespace LynkSignTokenHelper
         private long pendingId;
         private string lastAction;
         private string candidateSignature = "";
+        private bool readMode;
         private readonly DispatcherTimer toastTimer;
         private readonly DispatcherTimer miniProgramCaptureTimer;
         private readonly DispatcherTimer captchaTimer;
@@ -234,11 +235,19 @@ namespace LynkSignTokenHelper
                 AccountName.Text = state.local_only ? "" : state.username ?? "";
                 SwitchButton.Content = state.local_only ? "登录服务器" : "切换服务器";
                 SwitchButton.IsEnabled = alive && !busy && !state.capturing;
-                CaptureTitle.Text = state.capturing ? "正在抓取" : captured ? "抓取完成" : "准备获取";
-                CaptureBadge.Text = state.capturing ? "监听中" : captured ? "已获取" : "待开始";
-                CaptureBadge.Foreground = Brush(state.capturing ? "#A7CEFF" : captured ? "#98D4B1" : "#B2BBC9");
-                StatusIcon.Data = (Geometry)FindResource("Icon_" + (state.capturing ? "arrow_sync" : captured ? "checkmark_circle" : state.trusted ? "key" : "shield_checkmark"));
-                if (state.capturing && SystemParameters.ClientAreaAnimation)
+                bool reading = readMode && busy && lastAction == "read";
+                bool waiting = readMode ? reading : state.capturing;
+                PanelModeTitle.Text = readMode ? "读取状态" : "抓包状态";
+                ProxyModeButton.IsEnabled = ReadModeButton.IsEnabled = alive && !busy && !state.capturing && !closeRequested;
+                ProxyModeButton.Background = Brush(readMode ? "Transparent" : "#3385BAFF");
+                ProxyModeButton.Foreground = Brush(readMode ? "#B2BBC9" : "#C7D4E8");
+                ReadModeButton.Background = Brush(readMode ? "#3385BAFF" : "Transparent");
+                ReadModeButton.Foreground = Brush(readMode ? "#C7D4E8" : "#B2BBC9");
+                CaptureTitle.Text = readMode ? (reading ? "正在读取" : captured ? "读取完成" : "准备读取") : (state.capturing ? "正在抓取" : captured ? "抓取完成" : "准备获取");
+                CaptureBadge.Text = readMode ? (reading ? "读取中" : captured ? "已获取" : "待读取") : (state.capturing ? "监听中" : captured ? "已获取" : "待开始");
+                CaptureBadge.Foreground = Brush(waiting ? "#A7CEFF" : captured ? "#98D4B1" : "#B2BBC9");
+                StatusIcon.Data = (Geometry)FindResource("Icon_" + (waiting ? "arrow_sync" : captured ? "checkmark_circle" : readMode || state.trusted ? "key" : "shield_checkmark"));
+                if (waiting && SystemParameters.ClientAreaAnimation)
                 {
                     if (!((RotateTransform)StatusIcon.RenderTransform).HasAnimatedProperties)
                         ((RotateTransform)StatusIcon.RenderTransform).BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(2)) { RepeatBehavior = RepeatBehavior.Forever });
@@ -247,22 +256,35 @@ namespace LynkSignTokenHelper
                 string captureTime = state.trusted ? "等待开始抓取" : "先安装抓包证书";
                 if (captured && DateTimeOffset.TryParse(state.captured_at, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset time)) captureTime = "捕获于 " + time.LocalDateTime.ToString("HH:mm:ss");
                 if (state.capturing) captureTime = "等待小程序登录流量";
+                if (readMode)
+                {
+                    if (reading) captureTime = "正在扫描并解密缓存";
+                    else if (captured && DateTimeOffset.TryParse(state.captured_at, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset readTime)) captureTime = "读取于 " + readTime.LocalDateTime.ToString("HH:mm:ss");
+                    else captureTime = "等待开始读取";
+                }
                 CaptureTime.Text = captureTime;
+                Metrics.Visibility = Show(!readMode);
+                MetricsRow.Height = readMode ? new GridLength(0) : new GridLength(56);
                 Connections.Text = state.connections.ToString();
                 LynkRequests.Text = state.lynk_requests.ToString();
-                StartButton.Visibility = state.capturing ? Visibility.Hidden : Visibility.Visible;
-                StopButton.Visibility = state.capturing ? Visibility.Visible : Visibility.Hidden;
-                StartButtonText.Text = captured ? "重新抓取" : "开始抓取";
+                StartButton.Visibility = readMode || !state.capturing ? Visibility.Visible : Visibility.Hidden;
+                StopButton.Visibility = !readMode && state.capturing ? Visibility.Visible : Visibility.Hidden;
+                StartButtonText.Text = readMode ? (captured ? "重新读取" : "立即读取") : (captured ? "重新抓取" : "开始抓取");
                 StartButton.Style = (Style)FindResource(captured ? typeof(Button) : (object)"Primary");
-                StartButton.IsEnabled = alive && !busy && state.trusted && !state.confirmation_required;
+                StartButton.IsEnabled = alive && !busy && !state.confirmation_required && (readMode || state.trusted);
                 StopButton.IsEnabled = alive && !busy;
                 MiniProgramButton.IsEnabled = alive && !busy && !openingMiniProgram;
                 MiniProgramButtonText.Text = openingMiniProgram ? "正在打开…" : "打开领克小程序";
+                MiniProgramButton.ToolTip = readMode ? "打开领克小程序刷新微信缓存；登录后可再次读取" : "已打开时会先关闭领克窗口，再重新打开；请先登录电脑版微信";
+                CertificateSection.Visibility = Show(!readMode);
+                CertificateRow.Height = readMode ? new GridLength(0) : new GridLength(72);
                 CertificateStatus.Text = state.trusted ? "已安装 · 当前用户" : "尚未安装";
                 CertificateStatus.ToolTip = state.trusted ? "证书已安装到当前 Windows 用户的受信任根证书存储区" : "安装抓包证书后即可开始抓取";
                 InstallButton.Visibility = Show(!state.trusted);
                 InstallButton.IsEnabled = alive && !busy && !state.capturing;
-                CaptureGuide.Text = !state.trusted ? "安装证书并登录电脑微信，再开始抓取并点击打开小程序。" : state.capturing ? "点击打开小程序；未获取到凭据时，登录或退出账号后重新登录。" : captured ? "可在抓取结果中复制 Token；重新抓取可更新凭据。" : "先登录电脑微信，开始抓取后点击打开领克小程序。";
+                CaptureGuide.Text = readMode
+                    ? captured ? "已读取缓存凭据；可复制使用或提交。重新读取会更新凭据。" : "点击「立即读取」解密本机微信缓存；需要电脑微信已登录并打开过领克小程序。"
+                    : !state.trusted ? "安装证书并登录电脑微信，再开始抓取并点击打开小程序。" : state.capturing ? "点击打开小程序；未获取到凭据时，登录或退出账号后重新登录。" : captured ? "可在抓取结果中复制 Token；重新抓取可更新凭据。" : "先登录电脑微信，开始抓取后点击打开领克小程序。";
                 ResultHint.Visibility = Show(state.local_only || !captured || state.capturing);
                 ResultHint.Text = state.local_only ? "凭据仅保留在本机内存中，可复制使用" : state.capturing ? "抓到凭据后会自动提交" : "获取后自动提交到服务器";
                 string signature = string.Join("\n", values.Select(value => value.id + "|" + value.device_id + "|" + value.source));
@@ -302,9 +324,19 @@ namespace LynkSignTokenHelper
         }
         private void RenderNotice(AppState state, bool captured, bool saved, bool busy, int count)
         {
-            string title = state.trusted ? "可以开始抓取" : "先安装抓包证书";
-            string body = state.trusted ? "先打开并登录电脑微信，再点击左侧开始抓取和打开领克小程序。" : "点击左侧证书旁的“安装”，完成后即可开始抓取。";
-            string kind = "", icon = state.trusted ? "key" : "shield_checkmark";
+            string title, body, kind = "", icon;
+            if (readMode)
+            {
+                title = "可以读取缓存";
+                body = "确认电脑微信已登录并打开过领克小程序，然后点击「立即读取」。";
+                icon = "key";
+            }
+            else
+            {
+                title = state.trusted ? "可以开始抓取" : "先安装抓包证书";
+                body = state.trusted ? "先打开并登录电脑微信，再点击左侧开始抓取和打开领克小程序。" : "点击左侧证书旁的“安装”，完成后即可开始抓取。";
+                icon = state.trusted ? "key" : "shield_checkmark";
+            }
             if (captured) { title = "凭据已获取"; body = state.local_only ? count > 1 ? "选择对应的凭据后复制，仅在本地保留，不会上传。" : "凭据仅在本地保留，可复制使用，不会上传。" : count > 1 ? "选择对应的凭据后提交。" : state.message; icon = "checkmark_circle"; }
             if (state.capturing) { title = "正在等待新的登录凭据"; body = state.message; icon = "arrow_sync"; }
             if (state.submission == "failed" && snapshot.selected == state.selected_candidate) { title = "提交失败，Token 已保留"; body = state.message; kind = "warning"; icon = "dismiss_circle"; }
@@ -312,8 +344,8 @@ namespace LynkSignTokenHelper
             if (state.submission == "saved" && !saved) { title = "当前选择尚未提交"; body = "已保存的是第 " + (state.selected_candidate + 1) + " 份凭据。"; }
             if (state.submission == "cancelled") { title = "已取消换绑"; body = "服务器原账号未更改，抓取的 Token 仍可复制。"; }
             if (!string.IsNullOrEmpty(snapshot.error)) { title = state.confirmation_required ? "换绑确认未完成" : state.submission == "failed" ? "提交失败，Token 已保留" : "操作未完成"; body = snapshot.error; kind = "warning"; icon = "dismiss_circle"; }
-            if (!captured && state.trusted && !state.capturing && !string.IsNullOrEmpty(state.message) && !state.message.StartsWith("服务器登录成功") && string.IsNullOrEmpty(snapshot.error)) { title = "操作提示"; body = state.message; }
-            if (busy) { title = closeRequested || snapshot.closing ? "正在恢复代理并退出" : state.submission == "submitting" ? "正在提交服务器" : "正在处理"; body = "请稍候…"; kind = ""; icon = "arrow_sync"; }
+            if (!readMode && !captured && state.trusted && !state.capturing && !string.IsNullOrEmpty(state.message) && !state.message.StartsWith("服务器登录成功") && string.IsNullOrEmpty(snapshot.error)) { title = "操作提示"; body = state.message; }
+            if (busy) { title = closeRequested || snapshot.closing ? "正在恢复代理并退出" : state.submission == "submitting" ? "正在提交服务器" : readMode && lastAction == "read" ? "正在读取缓存" : "正在处理"; body = "请稍候…"; kind = ""; icon = "arrow_sync"; }
             NoticeTitle.Text = title;
             NoticeBody.Text = body ?? "";
             MainNotice.Background = Brush(kind == "warning" ? "#302A31" : kind == "success" ? "#25312D" : "#282C33");
@@ -584,6 +616,16 @@ namespace LynkSignTokenHelper
             Password.Clear();
             VisiblePassword.Clear();
         }
+        private void ProxyModeClicked(object sender, RoutedEventArgs args) => SetCaptureMode(false);
+        private void ReadModeClicked(object sender, RoutedEventArgs args) => SetCaptureMode(true);
+        private void SetCaptureMode(bool read)
+        {
+            if (read == readMode) return;
+            // 抓包进行中不允许切换；先停止抓取再切换。
+            if (!alive || Busy || (snapshot?.state.capturing == true) || closeRequested) { Render(); return; }
+            readMode = read;
+            Render();
+        }
         private void SwitchClicked(object sender, RoutedEventArgs args)
         {
             CancelMiniProgramReminder();
@@ -655,6 +697,11 @@ namespace LynkSignTokenHelper
             if (failure != null) ShowImportantNotice("无法打开领克小程序", failure);
             else if (reopened.HasValue)
             {
+                if (readMode)
+                {
+                    ShowToast((reopened.Value ? "领克小程序已重新打开" : "领克小程序已打开") + "；登录后点击「立即读取」。");
+                    return;
+                }
                 ShowToast(reopened.Value ? "领克小程序已重新打开，正在等待凭据。" : "领克小程序已打开，正在等待凭据。");
                 if (captureGeneration != miniProgramCaptureGeneration) return;
                 if (ShouldPromptForMiniProgramLogin()) miniProgramCaptureTimer.Start();
@@ -662,7 +709,7 @@ namespace LynkSignTokenHelper
                     ShowImportantNotice("请先开始抓取", "小程序已打开，但工具尚未开始抓取。\n\n请先安装抓包证书并点击“开始抓取”，再点击“打开领克小程序”。", false);
             }
         }
-        private void StartClicked(object sender, RoutedEventArgs args) => Send("start");
+        private void StartClicked(object sender, RoutedEventArgs args) => Send(readMode ? "read" : "start");
         private void StopClicked(object sender, RoutedEventArgs args) => Send("stop");
         private void RestoreClicked(object sender, RoutedEventArgs args) => Send("restore");
         private void SubmitClicked(object sender, RoutedEventArgs args) => Send("submit");

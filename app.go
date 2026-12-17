@@ -202,6 +202,8 @@ func (a *app) execute(ctx context.Context, action string, input actionInput) err
 		}
 	case "start":
 		err = a.startCapture()
+	case "read":
+		err = a.readFromCache(ctx)
 	case "stop", "restore":
 		if action == "restore" && a.proxy == nil {
 			// A delayed system update can reapply our proxy after automatic cleanup.
@@ -285,6 +287,56 @@ func (a *app) shutdown() error {
 		a.mu.Unlock()
 	}
 	return err
+}
+
+func (a *app) readFromCache(ctx context.Context) error {
+	if err := a.stopCapture(false); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	allowed := a.panel != nil || a.status.LocalOnly
+	a.mu.Unlock()
+	if !allowed {
+		return fmt.Errorf("请先登录服务器")
+	}
+	values, err := scanWeChatCaches(ctx)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.candidates = values
+	a.confirmationID = ""
+	a.status.ConfirmationRequired = false
+	a.status.Submission = ""
+	a.status.CapturedAt = time.Now()
+	a.status.SelectedCandidate = 0
+	a.status.Candidates = nil
+	for index, value := range values {
+		a.status.Candidates = append(a.status.Candidates, candidateView{strconv.Itoa(index), value.DeviceID, value.Source})
+	}
+	if a.status.LocalOnly {
+		a.status.Message = "已读取缓存凭据，仅保留在本次工具会话中，请复制后自行使用。"
+		if len(values) > 1 {
+			a.status.Message = "读取到多个候选凭据，请选择并复制；凭据仅保留在本次工具会话中。"
+		}
+		a.mu.Unlock()
+		return nil
+	}
+	a.status.Message = "已读取缓存凭据，正在提交服务器验证。"
+	if len(values) > 1 {
+		a.status.Message = "读取到多个候选凭据，请选择后提交。"
+	}
+	a.mu.Unlock()
+	if len(values) == 1 {
+		submitCtx, cancel := context.WithTimeout(a.context(), 65*time.Second)
+		defer cancel()
+		if err := a.submit(submitCtx, map[string]string{"refresh_token": values[0].Token, "device_id": values[0].DeviceID}); err != nil {
+			a.mu.Lock()
+			a.status.Message = err.Error() + "；可以重试提交或重新读取。"
+			a.mu.Unlock()
+		}
+	}
+	return nil
 }
 
 func (a *app) startCapture() error {
