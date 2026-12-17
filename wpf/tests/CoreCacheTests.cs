@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
 using LynkSignTokenHelper;
 
 internal static partial class WpfTests
@@ -40,9 +42,26 @@ internal static partial class WpfTests
             File.WriteAllText(current, "synthetic corrupt cache");
             Check(client.ExtractCore() == current && HashCore(current) == BuildInfo.CoreSha256, "corrupt cache was reused instead of repaired");
             Check(Directory.GetFiles(cache, "*.exe", SearchOption.TopDirectoryOnly).Length == 2, "obsolete core caches accumulated");
+            Task<string> transient;
+            using (var held = new FileStream(current, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                transient = Task.Run(() => client.ExtractCore());
+                Thread.Sleep(250);
+            }
+            Check(transient.Wait(5000) && transient.Result == current && HashCore(current) == BuildInfo.CoreSha256, "transient core lock was not retried");
+            string concurrentState = Path.Combine(output, "core-cache-concurrent-" + Guid.NewGuid().ToString("N"));
+            using (var first = new CoreClient(concurrentState))
+            using (var second = new CoreClient(concurrentState))
+            {
+                Task<string> firstExtract = Task.Run(() => first.ExtractCore());
+                Task<string> secondExtract = Task.Run(() => second.ExtractCore());
+                Check(Task.WhenAll(firstExtract, secondExtract).Wait(10000), "concurrent core extraction timed out");
+                Check(firstExtract.Result == secondExtract.Result && HashCore(firstExtract.Result) == BuildInfo.CoreSha256, "concurrent core extraction produced different or invalid cores");
+                Check(Directory.GetFiles(Path.GetDirectoryName(firstExtract.Result), "*.tmp", SearchOption.TopDirectoryOnly).Length == 0, "concurrent core extraction left temporary files");
+            }
         }
         Check(File.ReadAllText(certificate) == "synthetic certificate marker" && File.ReadAllText(key) == "synthetic encrypted key marker", "core cleanup changed certificate state");
-        Console.WriteLine("内核缓存复用、损坏修复、旧文件清理、占用后重试及证书目录保留验证通过。");
+        Console.WriteLine("内核缓存复用、损坏修复、瞬态占用重试、并发释放、旧文件清理及证书目录保留验证通过。");
     }
 
     private static string HashCore(string path)
