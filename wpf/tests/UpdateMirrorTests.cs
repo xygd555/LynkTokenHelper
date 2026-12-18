@@ -37,6 +37,95 @@ internal static partial class WpfTests
         }
     }
 
+    private static void UpdateCheckRouteTests(string root)
+    {
+        const string api = "https://api.github.com/repos/xygd555/LynkTokenHelper/releases/latest";
+        const string page = "https://github.com/xygd555/LynkTokenHelper/releases/";
+        string[] routes = { api, "https://v4.gh-proxy.org/" + api, "https://ghproxy.net/" + api, "https://ghproxy.homeboyc.cn/" + api };
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes("verified mirror payload");
+        UpdateRelease value = SyntheticRelease(bytes);
+        foreach (string scenario in new[] { "direct", "current", "limited", "timeout", "malformed", "redirect", "unsafe", "offline", "unavailable", "cancel", "changed", "digest" })
+        {
+            int calls = 0, downloads = 0;
+            using (var cancel = new CancellationTokenSource())
+            {
+                var handler = new UpdateHttpHandler { Respond = (request, token) =>
+                {
+                    string url = request.RequestUri.AbsoluteUri;
+                    Check(request.Headers.Authorization == null && !request.Headers.Contains("Cookie"), "update check sent credentials");
+                    if (url == page + "latest")
+                    {
+                        var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+                        response.Headers.Location = new Uri(page + "tag/" + (scenario == "changed" ? "v9.1.1" : value.Version));
+                        return Task.FromResult(response);
+                    }
+                    if (url == page + "expanded_assets/" + value.Version)
+                    {
+                        string digest = scenario == "digest" ? new string('0', 64) : value.Sha256;
+                        string html = "<clipboard-copy aria-label=\"Copy to clipboard digest for " + GitHubToolUpdater.AssetName +
+                            "\" type=\"button\" value=\"sha256:" + digest + "\"></clipboard-copy><span value=\"sha256:" + value.Sha256 + "\"></span>";
+                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(html) });
+                    }
+                    if (url == "https://v4.gh-proxy.org/" + value.DownloadUrl)
+                    {
+                        downloads++;
+                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+                    }
+                    int attempt = calls++;
+                    Check(url == (scenario == "redirect" && attempt == 2 ? "https://gh-proxy.com/" + api : routes[attempt]), "unexpected version check destination");
+                    if (scenario == "cancel") { cancel.Cancel(); token.ThrowIfCancellationRequested(); }
+                    if (scenario == "timeout" && attempt == 0) throw new TaskCanceledException();
+                    if (scenario == "offline") throw new HttpRequestException();
+                    if (scenario == "unavailable") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                    if (scenario == "current") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"tag_name\":\"v1.0.0\"}") });
+                    if (attempt == 0 && scenario != "direct") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+                    if (attempt == 1 && (scenario == "redirect" || scenario == "unsafe"))
+                    {
+                        var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+                        response.Headers.Location = new Uri(scenario == "unsafe" ? "https://evil.example/" + api : "https://gh-proxy.com/" + api);
+                        return Task.FromResult(response);
+                    }
+                    string json = scenario == "malformed" && attempt == 1 ? "<html>blocked</html>" :
+                        scenario == "malformed" && attempt == 2 ? new string('x', 512 * 1024 + 1) : ReleaseJson(value);
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+                } };
+                var updater = new GitHubToolUpdater(root, () => new HttpClient(handler, false));
+                var check = updater.CheckAsync(cancel.Token);
+                if (scenario == "cancel")
+                {
+                    RejectUpdate<OperationCanceledException>(() => AwaitUpdate(check), "user cancellation ignored");
+                    Check(calls == 1, "cancelled check retried");
+                    continue;
+                }
+                if (scenario == "current")
+                {
+                    Check(AwaitUpdate(check) == null && calls == 1, "a valid no-update response triggered a mirror check");
+                    continue;
+                }
+                if (scenario == "offline" || scenario == "unavailable")
+                {
+                    RejectUpdate<IOException>(() => AwaitUpdate(check), "all check routes failed silently");
+                    Check(calls == routes.Length, "some check routes were skipped");
+                    continue;
+                }
+                UpdateRelease release = AwaitUpdate(check);
+                int expected = scenario == "direct" ? 1 : scenario == "malformed" ? 4 : scenario == "redirect" || scenario == "unsafe" ? 3 : 2;
+                Check(calls == expected && release.Version == value.Version && release.DownloadUrl == value.DownloadUrl, "release fallback failed");
+                if (scenario == "changed" || scenario == "digest")
+                {
+                    RejectUpdate<InvalidDataException>(() => AwaitUpdate(updater.DownloadAsync(release, null, cancel.Token)), "unverified mirror release accepted");
+                    Check(downloads == 0, "unverified executable requested");
+                }
+                if (scenario == "limited")
+                {
+                    string path = AwaitUpdate(updater.DownloadAsync(release, null, cancel.Token));
+                    Check(downloads == 1 && File.ReadAllBytes(path).SequenceEqual(bytes), "verified mirror download failed");
+                    File.Delete(path);
+                }
+            }
+        }
+    }
+
     private static void UpdateMirrorServiceTests()
     {
         string root = Path.Combine(output, "update-mirrors-" + Guid.NewGuid().ToString("N"));

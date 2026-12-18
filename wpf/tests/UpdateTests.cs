@@ -68,17 +68,7 @@ internal static partial class WpfTests
         RejectUpdate<InvalidDataException>(() => GitHubToolUpdater.ParseRelease(ReleaseJson(noHash), "v1.0.0"), "missing digest accepted");
         string root = Path.Combine(output, "update-service-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        foreach (bool fail in new[] { false, true })
-        {
-            var handler = new UpdateHttpHandler { Respond = (request, token) =>
-            {
-                Check(request.RequestUri.AbsoluteUri == "https://api.github.com/repos/xygd555/LynkTokenHelper/releases/latest", "update check used a different repository");
-                return Task.FromResult(new HttpResponseMessage(fail ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK) { Content = new StringContent(ReleaseJson(value)) });
-            } };
-            var service = new GitHubToolUpdater(root, () => new HttpClient(handler));
-            if (fail) RejectUpdate<IOException>(() => AwaitUpdate(service.CheckAsync(CancellationToken.None)), "GitHub API failure not reported");
-            else Check(AwaitUpdate(service.CheckAsync(CancellationToken.None)).Version == value.Version, "GitHub API metadata not parsed");
-        }
+        UpdateCheckRouteTests(root);
         foreach (string scenario in new[] { "success", "checksum", "size", "redirect", "unsafe-redirect", "cancel" })
         {
             int requests = 0, progress = 0;
@@ -324,13 +314,19 @@ internal static partial class WpfTests
         {
             var core = new FakeCore(); var updater = new FakeUpdater(); var window = new MainWindow(core, updater: updater);
             window.Show(); core.Emit();
-            if (fail) updater.CheckResult.SetException(new IOException("无法连接 GitHub")); else updater.CheckResult.SetResult(null);
+            if (fail) updater.CheckResult.SetException(new IOException("GitHub 和加速线路均未返回有效版本信息，请稍后重试。")); else updater.CheckResult.SetResult(null);
             Until(() => Control<Button>(window, "LoginUpdateButton").IsEnabled);
             Check(Control<Grid>(window, "ImportantOverlay").Visibility != Visibility.Visible, "automatic check interrupted startup");
             Capture(window, "wpf-update-login-100");
             Click(window, "LoginUpdateButton");
             Until(() => Control<Grid>(window, "ImportantOverlay").Visibility == Visibility.Visible);
             Check(Text(window, "ImportantTitle") == (fail ? "无法检查更新" : "已是最新版本"), "manual check did not report result");
+            if (fail)
+            {
+                CheckImportantNotice(window, "加速线路");
+                Check(!Control<FrameworkElement>(window, "CredentialCheck").IsVisible, "update failure used the credential success icon");
+                Capture(window, "wpf-update-unavailable-100");
+            }
             Acknowledge(window);
             core.Snapshot.state.logged_in = true; core.Snapshot.state.trusted = true;
             core.Snapshot.state.username = "更新测试用户"; core.Snapshot.state.server_address = "https://sign.example.com"; core.Emit();

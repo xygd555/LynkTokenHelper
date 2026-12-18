@@ -18,6 +18,7 @@ namespace LynkSignTokenHelper
         public string Notes { get; set; }
         public string DownloadUrl { get; set; }
         public string Sha256 { get; set; }
+        internal bool FromMirror { get; set; }
         public long Size { get; set; }
     }
     public sealed class UpdateProgress
@@ -60,34 +61,95 @@ namespace LynkSignTokenHelper
             client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
             return client;
         }
+        private const string LatestApi = "https://api.github.com/repos/" + Repository + "/releases/latest";
+        private const string ReleasesPage = "https://github.com/" + Repository + "/releases/";
+        private static readonly UpdateDownloadSource[] CheckSources = {
+            UpdateDownloadSource.GitHub, UpdateDownloadSource.Default, UpdateDownloadSource.Backup1, UpdateDownloadSource.Backup2
+        };
         public async Task<UpdateRelease> CheckAsync(CancellationToken cancellationToken)
         {
-            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             using (HttpClient client = CreateClient())
             {
-                timeout.CancelAfter(TimeSpan.FromSeconds(12));
-                try
+                foreach (UpdateDownloadSource source in CheckSources)
                 {
-                    using (HttpResponseMessage response = await client.GetAsync("https://api.github.com/repos/" + Repository + "/releases/latest", HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false))
+                    cancellationToken.ThrowIfCancellationRequested();
+                    using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
                     {
-                        response.EnsureSuccessStatusCode();
-                        using (timeout.Token.Register(() => response.Dispose()))
-                        using (Stream input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                        using (var output = new MemoryStream())
+                        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                        try
                         {
-                            byte[] buffer = new byte[8192];
-                            int count;
-                            while ((count = await input.ReadAsync(buffer, 0, buffer.Length, timeout.Token).ConfigureAwait(false)) > 0)
-                            {
-                                if (output.Length + count > 512 * 1024) throw new InvalidDataException("更新信息过大，请前往 GitHub 手动下载。");
-                                output.Write(buffer, 0, count);
-                            }
-                            return ParseRelease(Encoding.UTF8.GetString(output.ToArray()), BuildInfo.Version);
+                            string json = await ReadMetadataAsync(client, DownloadPrefix(source) + LatestApi, timeout.Token).ConfigureAwait(false);
+                            UpdateRelease release = ParseRelease(json, BuildInfo.Version);
+                            if (release != null) release.FromMirror = source != UpdateDownloadSource.GitHub;
+                            return release;
+                        }
+                        catch (Exception error) when (error is HttpRequestException || error is IOException ||
+                            error is InvalidDataException || error is OperationCanceledException || timeout.IsCancellationRequested)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
                         }
                     }
                 }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { throw new IOException("检查更新超时，请稍后重试。"); }
-                catch (HttpRequestException) { throw new IOException("无法连接 GitHub，请检查网络后重试。"); }
+            }
+            throw new IOException("GitHub 和加速线路均未返回有效版本信息，请稍后重试。");
+        }
+        private static async Task<string> ReadMetadataAsync(HttpClient client, string url, CancellationToken token)
+        {
+            using (HttpResponseMessage response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+            {
+                int status = (int)response.StatusCode;
+                if (status >= 300 && status < 400 && url == DownloadPrefix(UpdateDownloadSource.Default) + LatestApi &&
+                    response.Headers.Location?.OriginalString == "https://gh-proxy.com/" + LatestApi)
+                    return await ReadMetadataAsync(client, response.Headers.Location.OriginalString, token).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                using (token.Register(() => response.Dispose()))
+                using (Stream input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                using (var output = new MemoryStream())
+                {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = await input.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false)) > 0)
+                    {
+                        if (output.Length + count > 512 * 1024) throw new InvalidDataException("更新信息过大，请前往 GitHub 手动下载。");
+                        output.Write(buffer, 0, count);
+                    }
+                    token.ThrowIfCancellationRequested();
+                    return Encoding.UTF8.GetString(output.ToArray());
+                }
+            }
+        }
+        // A mirror must never supply both the executable and its only trusted digest.
+        private static async Task VerifyMirrorReleaseAsync(HttpClient client, UpdateRelease release, CancellationToken token)
+        {
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                timeout.CancelAfter(TimeSpan.FromSeconds(12));
+                client.DefaultRequestHeaders.Accept.Clear();
+                client.DefaultRequestHeaders.Accept.ParseAdd("text/html");
+                try
+                {
+                    using (HttpResponseMessage latest = await client.GetAsync(ReleasesPage + "latest", HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false))
+                    {
+                        if (latest.StatusCode != System.Net.HttpStatusCode.Redirect || latest.Headers.Location?.OriginalString != ReleasesPage + "tag/" + release.Version)
+                            throw new InvalidDataException("无法确认最新正式版本，请重新检查更新。");
+                    }
+                    string assets = await ReadMetadataAsync(client, ReleasesPage + "expanded_assets/" + release.Version, timeout.Token).ConfigureAwait(false);
+                    string label = "aria-label=\"Copy to clipboard digest for " + AssetName + "\"";
+                    int start = assets.IndexOf(label, StringComparison.Ordinal);
+                    int end = start < 0 ? -1 : assets.IndexOf('>', start);
+                    if (end < 0 || !assets.Substring(start, end - start).Contains("value=\"sha256:" + release.Sha256 + "\""))
+                        throw new InvalidDataException("未能核对 GitHub 官方文件校验值，已停止下载。");
+                }
+                catch (Exception error) when (error is HttpRequestException || error is IOException || timeout.IsCancellationRequested)
+                {
+                    token.ThrowIfCancellationRequested();
+                    throw new IOException("无法连接 GitHub 核对更新文件，请稍后重试。");
+                }
+                finally
+                {
+                    client.DefaultRequestHeaders.Accept.Clear();
+                    client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+                }
             }
         }
         public static UpdateRelease ParseRelease(string json, string currentVersion)
@@ -95,7 +157,8 @@ namespace LynkSignTokenHelper
             ReleaseInfo info;
             try { info = new JavaScriptSerializer { MaxJsonLength = 512 * 1024 }.Deserialize<ReleaseInfo>(json); }
             catch (Exception error) when (error is ArgumentException || error is InvalidOperationException) { throw new InvalidDataException("GitHub 返回的更新信息无效。"); }
-            if (info == null || info.draft || info.prerelease) return null;
+            if (info == null) throw new InvalidDataException("GitHub 返回的更新信息为空。");
+            if (info.draft || info.prerelease) return null;
             Version version = ParseVersion(info.tag_name);
             if (version <= ParseVersion(currentVersion)) return null;
             AssetInfo[] matches = info.assets?.Where(value => value != null && value.name == AssetName).ToArray();
@@ -154,6 +217,7 @@ namespace LynkSignTokenHelper
                 using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
                 using (HttpClient client = CreateClient())
                 {
+                    if (release.FromMirror) await VerifyMirrorReleaseAsync(client, release, timeout.Token).ConfigureAwait(false);
                     timeout.CancelAfter(TimeSpan.FromMinutes(5));
                     Uri address = new Uri(prefix + release.DownloadUrl);
                     for (int redirect = 0; redirect <= 5; redirect++)
