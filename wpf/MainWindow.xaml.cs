@@ -43,10 +43,11 @@ namespace LynkSignTokenHelper
         private readonly Queue<ImportantNotice> importantNotices = new Queue<ImportantNotice>();
         private ImportantNotice currentImportantNotice;
         private IInputElement previousNoticeFocus;
+        private enum NoticeKind { Warning, Info, LoginReminder, Credential }
         private sealed class ImportantNotice
         {
             public string Title, Message;
-            public bool Warning;
+            public NoticeKind Kind;
             public Action Confirmed;
         }
         public Action<string> CopyText { get; set; } = Clipboard.SetText;
@@ -73,7 +74,7 @@ namespace LynkSignTokenHelper
             miniProgramCaptureTimer.Tick += (sender, args) =>
             {
                 miniProgramCaptureTimer.Stop();
-                if (ShouldPromptForMiniProgramLogin()) ShowImportantNotice("请登录领克账号", "小程序已打开，暂未获取到新的凭据。\n\n如果小程序尚未登录，请登录领克账号；如果已经登录，请退出账号后重新登录。\n\n" + (snapshot?.state.local_only == true ? "工具会继续抓取，获取凭据后可在本地复制，不会上传。" : "工具会继续抓取，获取凭据后自动提交。"), false);
+                if (ShouldPromptForMiniProgramLogin()) ShowImportantNotice("请登录领克账号", "小程序已打开，暂未获取到新的凭据。\n\n如果小程序尚未登录，请登录领克账号；如果已经登录，请退出账号后重新登录。\n\n" + (snapshot?.state.local_only == true ? "工具会继续抓取，获取凭据后可在本地复制，不会上传。" : "工具会继续抓取，获取凭据后自动提交。"), NoticeKind.LoginReminder);
             };
             client.Updated += value => Dispatcher.BeginInvoke(new Action(() =>
             {
@@ -105,11 +106,15 @@ namespace LynkSignTokenHelper
                 bool newError = !string.IsNullOrEmpty(value.error) && (value.error != snapshot?.error || value.request_id != snapshot?.request_id);
                 bool submissionFailed = value.state.submission == "failed" && snapshot?.state.submission != "failed";
                 bool captureWarning = value.state.message != snapshot?.state.message && (value.state.message?.StartsWith("等待已超时") == true || value.state.message?.StartsWith("领克连接失败") == true);
+                bool newCredential = snapshot != null && !string.IsNullOrEmpty(value.token) &&
+                    !string.IsNullOrEmpty(value.state.captured_at) && value.state.captured_at != snapshot.state.captured_at;
                 snapshot = value;
                 if (!ShouldPromptForMiniProgramLogin()) miniProgramCaptureTimer.Stop();
                 Render();
                 if (browserAuthorized) BringToFront();
                 if (openAuthorization) TryOpenAuthorization();
+                if (newCredential)
+                    ShowImportantNotice("凭证已获取", "近期请勿在手机上使用「领克汽车」小程序，\n否则本次凭证会失效。", NoticeKind.Credential);
                 if (newError && !nativeLoginResult) ShowImportantNotice("操作未完成", value.error);
                 else if (submissionFailed) ShowImportantNotice("提交失败，Token 已保留", "本次获取的 Token 已保留，可以在主界面复制备用，也可以检查服务器状态后重试提交。\n\n详细原因见主界面的状态提示。");
                 else if (captureWarning) ShowImportantNotice("抓取需要处理", value.state.message);
@@ -141,7 +146,7 @@ namespace LynkSignTokenHelper
                     }
                 }
                 allowClose = true;
-                if (restoreOnly) ShowImportantNotice("代理已恢复", "原代理配置已恢复，可以关闭工具。", false, Close);
+                if (restoreOnly) ShowImportantNotice("代理已恢复", "原代理配置已恢复，可以关闭工具。", NoticeKind.Info, Close);
                 else Close();
             }));
             Closed += (sender, args) => { updateLifetime.Cancel(); updateDialog?.Close(); miniProgramOperation?.Cancel(); CancelMiniProgramReminder(); toastTimer.Stop(); captchaTimer.Stop(); client.Dispose(); };
@@ -176,7 +181,6 @@ namespace LynkSignTokenHelper
             Grid.SetColumn(ResultPanel, narrow ? 0 : 2);
             Grid.SetRow(ResultPanel, narrow ? 1 : 0);
             ResultPanel.Margin = new Thickness(0, narrow ? 24 : 2, 0, 0);
-            ImportantBodyHost.MaxHeight = Math.Max(24, Math.Min(220, Height - 384));
             LoginCardHost.Width = Math.Min(388, Math.Max(280, Width - 64));
             bool compactLogin = Height < 650;
             LoginCardHost.Padding = compactLogin ? new Thickness(18, 8, 18, 8) : new Thickness(24, 20, 24, 20);
@@ -469,18 +473,24 @@ namespace LynkSignTokenHelper
         private bool ShouldPromptForMiniProgramLogin() =>
             alive && !closeRequested && IsVisible && (snapshot?.state.logged_in == true || snapshot?.state.local_only == true) && snapshot.state.capturing &&
             snapshot.state.server_address == miniProgramCaptureServer && snapshot.state.captured_at == miniProgramCaptureAt;
-        private void ShowImportantNotice(string title, string message, bool warning = true, Action confirmed = null)
+        private void ShowImportantNotice(string title, string message, NoticeKind kind = NoticeKind.Warning, Action confirmed = null)
         {
             if (!IsVisible || closeRequested || currentImportantNotice?.Message == message || importantNotices.Any(notice => notice.Message == message)) return;
-            importantNotices.Enqueue(new ImportantNotice { Title = title, Message = message, Warning = warning, Confirmed = confirmed });
+            importantNotices.Enqueue(new ImportantNotice { Title = title, Message = message, Kind = kind, Confirmed = confirmed });
             if (currentImportantNotice == null)
             {
                 previousNoticeFocus = Keyboard.FocusedElement;
                 ShowNextImportantNotice();
             }
+            else if (kind == NoticeKind.Credential && currentImportantNotice.Kind == NoticeKind.LoginReminder)
+            {
+                ShowNextImportantNotice();
+            }
         }
         private void ShowNextImportantNotice()
         {
+            while (importantNotices.Count > 0 && importantNotices.Peek().Kind == NoticeKind.LoginReminder && !ShouldPromptForMiniProgramLogin())
+                importantNotices.Dequeue();
             if (importantNotices.Count == 0)
             {
                 ImportantOverlay.Visibility = Visibility.Collapsed;
@@ -493,9 +503,14 @@ namespace LynkSignTokenHelper
             currentImportantNotice = importantNotices.Dequeue();
             ImportantTitle.Text = currentImportantNotice.Title;
             ImportantBody.Text = currentImportantNotice.Message;
-            ImportantIcon.Data = (Geometry)FindResource(currentImportantNotice.Warning ? "Icon_dismiss_circle" : "Icon_key");
-            ImportantIcon.Fill = Brush(currentImportantNotice.Warning ? "#EDAFB8" : "#85BAFF");
-            ImportantIconTile.Background = Brush(currentImportantNotice.Warning ? "#45323D" : "#263D59");
+            bool credential = currentImportantNotice.Kind == NoticeKind.Credential;
+            bool warning = currentImportantNotice.Kind == NoticeKind.Warning;
+            CredentialCheck.Visibility = Show(credential);
+            ImportantIconTile.Visibility = Show(!credential);
+            ImportantIcon.Data = (Geometry)FindResource(warning ? "Icon_dismiss_circle" : "Icon_key");
+            ImportantIcon.Fill = Brush(warning ? "#EDAFB8" : "#85BAFF");
+            ImportantIconTile.Background = Brush(warning ? "#45323D" : "#263D59");
+            ImportantBodyHost.MaxHeight = credential ? 80 : Math.Max(24, Math.Min(220, Height - 384));
             ImportantBodyHost.ScrollToTop();
             LoginView.IsEnabled = MainView.IsEnabled = false;
             Toast.Visibility = Visibility.Collapsed;
@@ -693,7 +708,7 @@ namespace LynkSignTokenHelper
             if (closeAfterMiniProgram)
             {
                 closeAfterMiniProgram = false;
-                if (failure != null) ShowImportantNotice("打开小程序失败", failure, false, Close);
+                if (failure != null) ShowImportantNotice("打开小程序失败", failure, NoticeKind.Info, Close);
                 else _ = Dispatcher.BeginInvoke(new Action(Close));
                 return;
             }
@@ -710,7 +725,7 @@ namespace LynkSignTokenHelper
                 if (captureGeneration != miniProgramCaptureGeneration) return;
                 if (ShouldPromptForMiniProgramLogin()) miniProgramCaptureTimer.Start();
                 else if (snapshot?.state.capturing == false && snapshot.state.captured_at == miniProgramCaptureAt)
-                    ShowImportantNotice("请先开始抓取", "小程序已打开，但工具尚未开始抓取。\n\n请先安装抓包证书并点击“开始抓取”，再点击“打开领克小程序”。", false);
+                    ShowImportantNotice("请先开始抓取", "小程序已打开，但工具尚未开始抓取。\n\n请先安装抓包证书并点击“开始抓取”，再点击“打开领克小程序”。", NoticeKind.Info);
             }
         }
         private void StartClicked(object sender, RoutedEventArgs args) => Send(readMode ? "read" : "start");

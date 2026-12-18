@@ -193,6 +193,15 @@ internal static partial class WpfTests
         Check(card.Left >= 0 && card.Top >= 0 && card.Right <= root.ActualWidth && card.Bottom <= root.ActualHeight, "important notice exceeds window bounds");
         Check(button.Bottom <= card.Bottom && button.Right <= card.Right, "acknowledgement button exceeds notice bounds");
     }
+    private static void CheckCredentialReminder(MainWindow window, string screenshot = null)
+    {
+        CheckImportantNotice(window, "近期请勿在手机上使用「领克汽车」小程序");
+        Check(Text(window, "ImportantTitle") == "凭证已获取" && Text(window, "ImportantBody").Contains("凭证会失效"), "missing credential expiry warning");
+        Check(Control<FrameworkElement>(window, "CredentialCheck").IsVisible && !Control<FrameworkElement>(window, "ImportantIconTile").IsVisible, "credential reminder looks like an error");
+        if (screenshot != null) Capture(window, screenshot);
+        Acknowledge(window);
+        Check(!Control<Grid>(window, "ImportantOverlay").IsVisible, "credential reminder required a second acknowledgement");
+    }
     private static void PressKey(MainWindow window, Key key)
     {
         var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
@@ -353,6 +362,7 @@ internal static partial class WpfTests
             Click(window, "StartButton");
             Check(core.Snapshot.state.capturing && !Text(window, "ResultHint").Contains("提交"), "local listening shows automatic upload");
             core.Capture(); Pump();
+            CheckCredentialReminder(window);
             Click(window, "CopyTokenButton");
             Check(copied == "rt_first_synthetic", "local token cannot be copied");
             Control<ComboBox>(window, "Candidates").SelectedIndex = 1; Pump();
@@ -556,6 +566,12 @@ internal static partial class WpfTests
             Capture(window, "wpf-read-primary-100");
             Click(window, "StartButton");
             Until(() => Control<TextBox>(window, "Token").Text == "rt_read_synthetic");
+            CheckCredentialReminder(window, "wpf-read-reminder-100");
+            core.Emit(); Pump();
+            Check(!Control<Grid>(window, "ImportantOverlay").IsVisible, "duplicate snapshot repeated the reminder");
+            core.Snapshot.state.captured_at = "2026-10-15T09:32:09+08:00";
+            core.Emit();
+            CheckCredentialReminder(window);
             Check(core.Commands.Last() == "read" && !core.Commands.Contains("start"), "primary read action invoked capture instead");
             Check(!Control<Button>(window, "MiniProgramButton").IsVisible, "read result restored mini program launch");
             UseProxyMode(window);
@@ -626,6 +642,7 @@ internal static partial class WpfTests
         Until(() => Control<Button>(window, "StopButton").Visibility == Visibility.Visible);
         core.Capture();
         Until(() => Control<ComboBox>(window, "Candidates").Items.Count == 2);
+        CheckCredentialReminder(window);
         CheckCaptureLayout(window, captureLayout, "capture");
         Control<ComboBox>(window, "Candidates").SelectedIndex = 1;
         Until(() => Control<TextBox>(window, "Token").Text == core.LongToken);
@@ -705,12 +722,15 @@ internal static partial class WpfTests
         core.Snapshot.state.logged_in = core.Snapshot.state.trusted = true;
         core.Snapshot.state.username = "周末去看海";
         core.Snapshot.state.server_address = "https://sign.example.com";
+        core.Emit();
+        Until(() => Control<FrameworkElement>(window, "MainView").IsVisible);
         core.Capture();
         core.Snapshot.state.confirmation_required = true;
         core.Snapshot.state.account = new AccountInfo { id = "2000000000000000000", display_name = "周末去看海" };
         core.Emit();
         Until(() => Control<Border>(window, "Confirmation").Visibility == Visibility.Visible);
         window.UpdateLayout();
+        CheckCredentialReminder(window, "wpf-credential-small-100");
         Check(window.Width <= 720 && window.Height <= 600, "fixed window exceeded work area");
         var scroll = Control<ScrollViewer>(window, "MainView");
         Check(scroll.ExtentWidth <= scroll.ViewportWidth + 1, "small work area horizontally overflowed");
@@ -954,6 +974,7 @@ internal static partial class WpfTests
                 if (scenario == "restarted") { Click(window, "StartButton"); Until(() => Control<Button>(window, "StopButton").Visibility == Visibility.Visible); }
             }
             if (scenario == "server") { core.Snapshot.state.server_address = "https://other.example.com"; core.Emit(); Pump(); }
+            if (scenario == "captured" || scenario == "captured-during-open") CheckCredentialReminder(window);
             bool expected = scenario == "missing" || scenario == "local" || scenario == "old-token" || scenario == "not-capturing";
             if (expected)
             {
@@ -974,7 +995,12 @@ internal static partial class WpfTests
                     Check(window.IsVisible && Control<Grid>(window, "ImportantOverlay").Visibility == Visibility.Visible, "important notice was skipped without confirmation");
                     Check(core.Snapshot.state.capturing, "login reminder stopped background capture");
                 }
-                Acknowledge(window);
+                if (scenario == "local")
+                {
+                    core.Capture(); Pump();
+                    CheckCredentialReminder(window, "wpf-capture-reminder-100");
+                }
+                else Acknowledge(window);
                 Check(Control<Grid>(window, "ImportantOverlay").Visibility == Visibility.Collapsed, "confirmed reminder stayed visible");
             }
             ObserveFor(TimeSpan.FromMilliseconds(220));

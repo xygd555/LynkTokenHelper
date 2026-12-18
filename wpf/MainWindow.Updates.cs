@@ -48,7 +48,7 @@ namespace LynkSignTokenHelper
             {
                 availableUpdate = await updater.CheckAsync(updateLifetime.Token);
                 if (updateLifetime.IsCancellationRequested || !IsVisible) return;
-                if (availableUpdate == null && manual) ShowImportantNotice("已是最新版本", "当前版本为 " + BuildInfo.Version + "，暂无更新的正式版本。", false);
+                if (availableUpdate == null && manual) ShowImportantNotice("已是最新版本", "当前版本为 " + BuildInfo.Version + "，暂无更新的正式版本。", NoticeKind.Info);
             }
             catch (OperationCanceledException) { }
             catch (Exception error)

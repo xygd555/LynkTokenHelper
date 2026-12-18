@@ -326,7 +326,10 @@
           <Border x:Name="ImportantIconTile" Width="46" Height="46" CornerRadius="13" Background="#263D59" HorizontalAlignment="Left" Margin="0,0,0,18">
             <Path x:Name="ImportantIcon" Data="{StaticResource Icon_key}" Fill="{StaticResource AccentBrush}" Width="25" Height="25" Stretch="Uniform" />
           </Border>
-          <TextBlock x:Name="ImportantTitle" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,12" />
+          <DockPanel Margin="0,0,0,12">
+            <Path x:Name="CredentialCheck" Data="{StaticResource Icon_checkmark_circle}" Fill="#98D4B1" Width="25" Height="25" Margin="0,0,10,0" Stretch="Uniform" Visibility="Collapsed" />
+            <TextBlock x:Name="ImportantTitle" FontSize="22" FontWeight="SemiBold" />
+          </DockPanel>
           <ScrollViewer x:Name="ImportantBodyHost" MaxHeight="220" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <TextBlock x:Name="ImportantBody" Foreground="{StaticResource MutedBrush}" FontSize="14" LineHeight="23" />
           </ScrollViewer>
