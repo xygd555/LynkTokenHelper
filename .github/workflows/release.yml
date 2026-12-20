@@ -1,4 +1,4 @@
-name: 构建并发布 Windows 凭据助手
+name: 构建并发布 Windows/macOS 凭据助手
 
 on:
   push:
@@ -20,12 +20,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-helper-release
+  group: helper-release
   cancel-in-progress: false
 
 jobs:
   release:
-    name: 构建并发布 Windows x64 程序
+    name: 构建并发布 Windows x64 与 macOS 程序
     runs-on: windows-2022
     timeout-minutes: 20
     permissions:
@@ -87,17 +87,20 @@ jobs:
           New-Item -ItemType Directory -Path $taskRelease -Force | Out-Null
           $taskExe = Join-Path $taskRelease ($env:FILE_NAME + '.exe')
           $taskZip = Join-Path $taskRelease ($env:FILE_NAME + '.zip')
+          $taskMacZip = Join-Path $taskRelease 'LynkSignTokenHelper-macos.zip'
           Copy-Item -LiteralPath $taskSource -Destination $taskExe -Force
-          Compress-Archive -LiteralPath $taskExe,(Join-Path $taskDist 'README.md'),(Join-Path $taskDist 'licenses') -DestinationPath $taskZip -Force
+          Copy-Item -LiteralPath (Join-Path $taskDist 'LynkSignTokenHelper-windows-x64.zip') -Destination $taskZip -Force
+          Copy-Item -LiteralPath (Join-Path $taskDist 'LynkSignTokenHelper-macos.zip') -Destination $taskMacZip -Force
           [IO.File]::WriteAllText((Join-Path $taskRelease 'RELEASE_NOTES.md'), $env:RELEASE_NOTES, [Text.UTF8Encoding]::new($false))
 
       - name: 保存构建产物
         uses: actions/upload-artifact@v7
         with:
-          name: windows-helper-${{ steps.meta.outputs.version }}
+          name: helper-release-${{ steps.meta.outputs.version }}
           path: |
             dist/release/${{ steps.meta.outputs.file_name }}.exe
             dist/release/${{ steps.meta.outputs.file_name }}.zip
+            dist/release/LynkSignTokenHelper-macos.zip
             dist/release/RELEASE_NOTES.md
           if-no-files-found: error
 
@@ -128,5 +131,6 @@ jobs:
           else { $taskArguments += '--latest' }
           $taskArguments += (Join-Path $taskRelease ($env:FILE_NAME + '.exe'))
           $taskArguments += (Join-Path $taskRelease ($env:FILE_NAME + '.zip'))
+          $taskArguments += (Join-Path $taskRelease 'LynkSignTokenHelper-macos.zip')
           gh @taskArguments
           if ($LASTEXITCODE -ne 0) { throw 'GitHub Release 发布失败，请检查运行日志；已有同名版本不会被覆盖。' }

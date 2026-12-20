@@ -17,7 +17,7 @@ $taskMSBuild = & $taskVsWhere -latest -products '*' -requires Microsoft.Componen
 if (-not $taskMSBuild) { throw '未找到 Visual Studio MSBuild。' }
 $taskReferences = Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8'
 if (-not (Test-Path -LiteralPath $taskReferences)) { throw '请安装 .NET Framework 4.8 开发工具。' }
-$taskSavedCache=$env:GOCACHE; $taskSavedTemp=$env:GOTMPDIR; $taskSavedOS=$env:GOOS; $taskSavedArch=$env:GOARCH
+$taskSavedCache=$env:GOCACHE; $taskSavedTemp=$env:GOTMPDIR; $taskSavedOS=$env:GOOS; $taskSavedArch=$env:GOARCH; $taskSavedCgo=$env:CGO_ENABLED
 Push-Location $PSScriptRoot
 try {
     $env:GOCACHE=Join-Path $PSScriptRoot '.cache/go-build'
@@ -63,7 +63,29 @@ namespace LynkSignTokenHelper { internal static class BuildInfo { public const s
     Copy-Item -LiteralPath LICENSE -Destination (Join-Path $taskLicenseDir 'LynkTokenHelper-LICENSE.txt') -Force
     Compress-Archive -LiteralPath dist/LynkSignTokenHelper-windows-x64.exe,dist/README.md,dist/licenses -DestinationPath dist/LynkSignTokenHelper-windows-x64.zip -Force
     Write-Host '已生成 Windows x64 凭据工具 EXE 和 zip。'
+
+    $env:GOOS='darwin'; $env:GOARCH='arm64'; $env:CGO_ENABLED='0'
+    $taskMacLinkerFlags='-s -w'
+    if ($DefaultServer) { $taskMacLinkerFlags += " -X=main.defaultServer=$DefaultServer" }
+    go build -trimpath -buildvcs=false -ldflags $taskMacLinkerFlags -o dist/LynkSignTokenHelper-macos-arm64 .
+    if ($LASTEXITCODE -ne 0) { throw 'macOS arm64 构建失败。' }
+    $env:GOARCH='amd64'
+    go build -trimpath -buildvcs=false -ldflags $taskMacLinkerFlags -o dist/LynkSignTokenHelper-macos-amd64 .
+    if ($LASTEXITCODE -ne 0) { throw 'macOS amd64 构建失败。' }
+    $taskStartScript = @'
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+case "$(uname -m)" in
+  arm64) exec ./LynkSignTokenHelper-macos-arm64 --web ;;
+  x86_64) exec ./LynkSignTokenHelper-macos-amd64 --web ;;
+  *) echo "不支持的 macOS CPU 架构：$(uname -m)"; exit 1 ;;
+esac
+'@
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'dist/start.sh'), $taskStartScript.Replace("`r`n", "`n"), [Text.UTF8Encoding]::new($false))
+    Compress-Archive -LiteralPath dist/LynkSignTokenHelper-macos-arm64,dist/LynkSignTokenHelper-macos-amd64,dist/start.sh,dist/README.md,dist/licenses -DestinationPath dist/LynkSignTokenHelper-macos.zip -Force
+    Write-Host '已生成 macOS arm64/amd64 网页版 zip。'
 } finally {
-    $env:GOCACHE=$taskSavedCache; $env:GOTMPDIR=$taskSavedTemp; $env:GOOS=$taskSavedOS; $env:GOARCH=$taskSavedArch
+    $env:GOCACHE=$taskSavedCache; $env:GOTMPDIR=$taskSavedTemp; $env:GOOS=$taskSavedOS; $env:GOARCH=$taskSavedArch; $env:CGO_ENABLED=$taskSavedCgo
     Pop-Location
 }

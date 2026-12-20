@@ -1,12 +1,36 @@
-# Windows 领克凭据助手
+# Windows / macOS 领克凭据助手
 
-在自己的 Windows 电脑上获取领克登录凭证，推荐使用 **读取缓存**，读取失败时再使用 **抓包模式**。可以仅在本地查看，或登录后自动提交到 Lynk Sign 面板。工具使用原生 WPF 界面，无需安装 Go、浏览器内核或新版 .NET Desktop Runtime。
+在自己的 Windows 或 macOS 电脑上获取领克登录凭证，推荐使用 **读取缓存**，读取失败时再使用 **抓包模式**。可以仅在本地查看，或登录后自动提交到 Lynk Sign 面板。Windows 版使用原生 WPF 界面，无需安装 Go、浏览器内核或新版 .NET Desktop Runtime。
 
 支持 Windows 10 1903 及以后版本、Windows 11 的 64 位系统，使用系统自带的 .NET Framework 4.8 或兼容版本。目前尚未完成 Windows 10 实机验收。
 
+## macOS 网页版（新增）
+
+从 v1.9.0 起，Release 中新增 `LynkSignTokenHelper-macos.zip`。压缩包内包含 macOS arm64 和 amd64 两个原生二进制，以及 `start.sh` 启动脚本。
+
+```sh
+unzip LynkSignTokenHelper-macos.zip
+cd LynkSignTokenHelper-macos
+sh start.sh
+```
+
+`start.sh` 会自动识别本机 CPU 架构并运行对应程序，程序启动后在默认浏览器中打开本地网页界面。首次运行可能需要在“系统设置 → 隐私与安全性”中允许该程序运行。
+
+macOS 版与 Windows 版共用同一套 Go 内核，支持：
+
+- 面板登录（网页授权 / 账号密码 + 图片验证码）
+- 仅本地获取
+- 读取微信缓存
+- 复制 / 提交 / 换绑确认
+- 检查 GitHub 最新版本
+
+当前 macOS 版 **暂不支持抓包模式**，不修改系统代理、不安装抓包证书，也不提供“打开领克小程序”按钮。如需抓包，请继续使用 Windows 版。macOS 版的“检查更新”仅显示 GitHub 最新版本号，不自动下载或替换程序；升级时请手动下载新版 ZIP。
+
+macOS 版会在 `~/Library/Caches/LynkTokenHelper` 中保存状态目录（证书与内核缓存等），网页界面监听 `127.0.0.1` 的随机端口，关闭浏览器标签页不会退出程序，可在终端中按 `Ctrl+C` 退出。
+
 ## 下载与使用
 
-下载 [最新版 EXE](https://github.com/xygd555/LynkTokenHelper/releases/latest/download/LynkSignTokenHelper-windows-x64.exe)，或下载包含说明和许可证的 [ZIP 包](https://github.com/xygd555/LynkTokenHelper/releases/latest/download/LynkSignTokenHelper-windows-x64.zip)。
+下载 [最新版 EXE](https://github.com/xygd555/LynkTokenHelper/releases/latest/download/LynkSignTokenHelper-windows-x64.exe)，或下载包含说明和许可证的 [Windows ZIP 包](https://github.com/xygd555/LynkTokenHelper/releases/latest/download/LynkSignTokenHelper-windows-x64.zip)。macOS 用户请下载 [LynkSignTokenHelper-macos.zip](https://github.com/xygd555/LynkTokenHelper/releases/latest/download/LynkSignTokenHelper-macos.zip)。
 
 1. 网页授权登录支持面板 **v1.4.0** 及以上，账号密码登录需要面板 **v1.5.13** 及以上。
 2. 打开工具并填写面板地址。选择「网页授权登录」，在浏览器确认授权。也可填写面板账号、密码和图片验证码，点「账号密码登录」。点图片可换验证码，网页与工具共用登录失败次数和锁定时间。内网 HTTP 连接需勾选明文传输选项。
@@ -109,7 +133,7 @@ LYNK_HELPER_REPOSITORY=https://github.com/xygd555/LynkTokenHelper
 ./build.ps1 -DefaultServer 'https://sign.example.com'
 ```
 
-输出为 `dist/LynkSignTokenHelper-windows-x64.exe` 和同名 ZIP。ZIP 包含 EXE、使用说明及许可证。图标、源码和构建资源全部位于本仓库，**构建不依赖面板源码目录**。内核构建不写入整个仓库的 Git 提交状态；在 Go 源码、依赖、工具链和默认服务器等构建输入不变时，界面或提交信息变化不会改变内核缓存。
+输出为 `dist/LynkSignTokenHelper-windows-x64.exe`、同名 ZIP，以及 `dist/LynkSignTokenHelper-macos.zip`。Windows ZIP 包含 EXE、使用说明及许可证；macOS ZIP 包含 arm64/amd64 两个原生二进制、`start.sh`、使用说明及许可证。图标、源码和构建资源全部位于本仓库，**构建不依赖面板源码目录**。内核构建不写入整个仓库的 Git 提交状态；在 Go 源码、依赖、工具链和默认服务器等构建输入不变时，界面或提交信息变化不会改变内核缓存。
 
 `test.ps1` 执行 Go 测试、静态检查和 WPF 交互测试。测试使用虚构凭据、模拟面板及隔离状态目录，不安装证书或启用系统代理。WPF 测试以独立桌面进程启动，会短暂显示模拟界面，需在可交互的 Windows 桌面执行。测试截图输出到 `test-results/wpf-native/`；不同渲染比例截图不等同于多机 DPI 实机验收。
 
@@ -131,12 +155,13 @@ LYNK_HELPER_REPOSITORY=https://github.com/xygd555/LynkTokenHelper
 2. **推送后自动构建并发布**，发布说明使用此次推送最后一个提交的说明，正式版会设为 **Latest**。
 3. 如果 `VERSION` 对应的版本已经发布，本次仍会构建并保存 Actions 产物，但跳过重复发布；需要发布新版时先递增 `VERSION`。
 
-仍可在 **Actions → 构建并发布 Windows 凭据助手 → Run workflow** 手动运行，填写自定义发布说明，可选勾选“标记为预发布版本”。预发布版不会替换正式版下载入口。
+仍可在 **Actions → 构建并发布 Windows/macOS 凭据助手 → Run workflow** 手动运行，填写自定义发布说明，可选勾选“标记为预发布版本”。预发布版不会替换正式版下载入口。
 
-工作流执行 Go 测试与静态检查、构建 WPF 程序、核对 EXE 文件版本并发布 Release。Release 标签为 `VERSION` 中的版本号，附件始终使用：
+工作流执行 Go 测试与静态检查、构建 WPF 程序、交叉编译 macOS 程序、核对 EXE 文件版本并发布 Release。Release 标签为 `VERSION` 中的版本号，附件始终使用：
 
 - `LynkSignTokenHelper-windows-x64.exe`
 - `LynkSignTokenHelper-windows-x64.zip`
+- `LynkSignTokenHelper-macos.zip`
 
 每个版本的 EXE 文件属性和工具界面都会显示对应版本号，固定附件名用于保持下载链接稳定。已发布附件不会被覆盖；自动运行遇到同名 Release 会跳过发布，手动重复发布同名版本仍会报错。
 
@@ -146,7 +171,7 @@ LYNK_HELPER_REPOSITORY=https://github.com/xygd555/LynkTokenHelper
 
 ## 源码与许可证
 
-`wpf/` 维护原生界面和内核通信；Go 文件维护抓包、凭据提取、证书、面板接口及代理恢复。界面设计记录位于 `design/DESIGN.md`。
+`wpf/` 维护原生界面和内核通信；`webui.go` 与 `assets/webui.html` 维护 macOS 网页界面；Go 文件维护抓包、凭据提取、证书、面板接口及代理恢复。界面设计记录位于 `design/DESIGN.md`。
 
 本项目采用 [MIT License](LICENSE)，第三方许可证见 `licenses/`。`dist/`、`.cache/`、`test-results/`、`state/` 和 WPF 构建目录不提交 Git。
 

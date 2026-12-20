@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>领克凭据助手 · 网页版</title>
+<style>
+  :root{
+    color-scheme: dark;
+    --bg:#191c22;
+    --panel:#22262e;
+    --line:#343a46;
+    --text:#e8edf5;
+    --muted:#9aa7b8;
+    --accent:#6fa8ff;
+    --ok:#7fd6a4;
+    --warn:#f0b78c;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    min-height:100vh;
+    display:grid;
+    grid-template-rows:auto 1fr auto;
+    background:var(--bg);
+    color:var(--text);
+    font:14px/1.6 "Microsoft YaHei UI","PingFang SC","Segoe UI",sans-serif;
+  }
+  header,footer{padding:14px 24px;border-bottom:1px solid var(--line)}
+  footer{border-top:1px solid var(--line);border-bottom:none;display:flex;gap:12px;align-items:center;color:var(--muted)}
+  header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:600}
+  .brand-dot{width:12px;height:12px;border-radius:3px;background:var(--accent)}
+  .brand small{color:var(--muted);font-weight:400}
+  .account{display:flex;align-items:center;gap:10px;color:var(--muted);flex-wrap:wrap}
+  .account strong{color:var(--text)}
+  main{
+    display:grid;
+    grid-template-columns:minmax(280px,360px) minmax(320px,1fr);
+    gap:18px;
+    padding:20px 24px;
+    align-content:start;
+  }
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:18px;
+    min-width:0;
+  }
+  .panel h2{margin:0 0 12px;font-size:17px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px;min-width:0;flex:1}
+  .field label{font-size:12px;color:var(--muted)}
+  input,select,button,textarea{
+    font:inherit;
+    color:var(--text);
+    background:#2b313b;
+    border:1px solid var(--line);
+    border-radius:8px;
+    padding:8px 10px;
+    min-width:0;
+  }
+  input[type="checkbox"]{width:auto}
+  button{cursor:pointer}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#10161f;font-weight:600}
+  button.ghost{background:transparent;border-color:var(--line);color:var(--muted)}
+  .captcha{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .captcha img{height:42px;border:1px solid var(--line);border-radius:6px;background:#f5f7fa}
+  .notice{min-height:22px;color:var(--muted);margin:8px 0 0}
+  .notice.error{color:var(--warn)}
+  .status{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+  .badge{
+    display:inline-flex;
+    align-items:center;
+    padding:3px 8px;
+    border-radius:999px;
+    font-size:12px;
+    color:var(--muted);
+    background:#2f3540;
+  }
+  .badge.ok{color:#10161f;background:var(--ok)}
+  .badge.busy{color:#10161f;background:var(--accent)}
+  .result{margin-top:14px}
+  .token-box{
+    width:100%;
+    min-height:96px;
+    resize:vertical;
+    font-family:Consolas,"SFMono-Regular",monospace;
+    font-size:13px;
+    line-height:1.5;
+  }
+  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  .hint{color:var(--muted);font-size:12px;margin-top:8px}
+  .hidden{display:none !important}
+  #authorization-hint{margin-top:8px;color:var(--accent)}
+  #update-message{min-height:20px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="brand-dot"></span>领克凭据助手 <small>网页版 · 读取缓存</small></div>
+  <div class="account">
+    <span id="account-server">未连接</span>
+    <strong id="account-user"></strong>
+    <button id="switch-server" class="ghost" type="button">切换服务器</button>
+    <button id="close-button" class="ghost" type="button">退出</button>
+  </div>
+</header>
+<main>
+  <section class="panel">
+    <h2>登录</h2>
+    <div id="login-form">
+      <div class="field">
+        <label for="server-address">面板地址</label>
+        <input id="server-address" autocomplete="url" spellcheck="false">
+      </div>
+      <div class="row">
+        <label><input id="allow-http" type="checkbox"> 允许 HTTP</label>
+      </div>
+      <div class="field">
+        <label for="username">账号</label>
+        <input id="username" autocomplete="username">
+      </div>
+      <div class="field">
+        <label for="password">密码</label>
+        <input id="password" type="password" autocomplete="current-password">
+      </div>
+      <div class="captcha">
+        <img id="captcha-image" alt="验证码" class="hidden">
+        <input id="captcha-code" placeholder="验证码" maxlength="4" style="width:110px">
+        <button id="captcha-button" type="button">获取验证码</button>
+      </div>
+      <div class="actions">
+        <button id="login-button" class="primary" type="button">账号密码登录</button>
+        <button id="browser-login-button" type="button">网页授权登录</button>
+        <button id="local-button" type="button">仅本地获取</button>
+      </div>
+      <p id="authorization-hint" class="hidden">已打开授权页面，请在浏览器中完成授权。</p>
+      <p id="login-notice" class="notice"></p>
+    </div>
+    <div id="account-summary" class="hidden">
+      <p>当前服务器：<strong id="summary-server"></strong></p>
+      <p>账号：<strong id="summary-user"></strong></p>
+      <p class="hint">如需更换面板或账号，请点击右上角“切换服务器”。</p>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>凭据结果</h2>
+    <div class="status">
+      <span id="work-status">等待登录</span>
+      <span id="work-badge" class="badge">未开始</span>
+    </div>
+    <div class="actions">
+      <button id="read-button" class="primary" type="button" disabled>立即读取</button>
+    </div>
+    <div class="result">
+      <div class="field">
+        <label for="token">Refresh Token</label>
+        <textarea id="token" class="token-box" readonly placeholder="读取后会显示在这里"></textarea>
+      </div>
+      <div class="field">
+        <label for="candidate-select">候选凭据</label>
+        <select id="candidate-select" disabled></select>
+      </div>
+      <div class="actions">
+        <button id="copy-token" type="button" disabled>复制 Token</button>
+        <button id="submit-button" class="primary" type="button" disabled>提交服务器</button>
+      </div>
+      <div id="confirm-panel" class="hidden actions">
+        <button id="confirm-button" class="primary" type="button">确认换绑</button>
+        <button id="cancel-button" type="button">取消</button>
+      </div>
+      <p id="result-hint" class="hint">当前版本暂不支持抓包模式，仅提供读取微信缓存。</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <button id="update-button" class="ghost" type="button">检查更新</button>
+  <span id="update-message"></span>
+</footer>
+<script>
+const $ = id => document.getElementById(id);
+let authorizationOpened = false;
+let editingLogin = false;
+let lastState = null;
+
+async function getState(wait = false) {
+  const response = await fetch('/api/state' + (wait ? '?wait=1' : ''), {cache: 'no-store'});
+  if (!response.ok) throw new Error('无法获取状态');
+  return response.json();
+}
+
+async function command(action, input = {}) {
+  const response = await fetch('/api/command', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({action, input})
+  });
+  if (!response.ok) throw new Error('指令发送失败');
+  return response.json();
+}
+
+async function selectCandidate(index) {
+  const response = await fetch('/api/select', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({selected: index})
+  });
+  if (!response.ok) throw new Error('选择失败');
+}
+
+function setBusy(state) {
+  const busy = Boolean(state && state.state && state.state.busy);
+  for (const id of ['login-button','browser-login-button','local-button','read-button','submit-button','confirm-button','cancel-button']) {
+    $(id).disabled = busy || !lastState;
+  }
+  $('captcha-button').disabled = busy || !lastState;
+  $('work-badge').className = 'badge ' + (busy ? 'busy' : '');
+  $('work-badge').textContent = busy ? '处理中' : '空闲';
+}
+
+function renderLogin(state) {
+  const loggedIn = state.state.logged_in || state.state.local_only;
+  const showLogin = editingLogin || !loggedIn;
+  $('login-form').classList.toggle('hidden', !showLogin);
+  $('account-summary').classList.toggle('hidden', showLogin);
+  $('account-server').textContent = state.state.server_address || (state.state.local_only ? '仅本地' : '未连接');
+  $('account-user').textContent = state.state.username || (state.state.local_only ? '本地模式' : '');
+  $('summary-server').textContent = state.state.server_address || '仅本地';
+  $('summary-user').textContent = state.state.username || '本地模式';
+  if (!loggedIn) {
+    if (!document.activeElement || document.activeElement.tagName !== 'INPUT') {
+      if (!$('server-address').value) $('server-address').value = state.default_server || '';
+    }
+  }
+  const notice = $('login-notice');
+  notice.textContent = state.state.message || '';
+  notice.className = 'notice' + (state.error ? ' error' : '');
+  if (state.state.login_captcha && state.state.login_captcha.image) {
+    $('captcha-image').src = 'data:image/png;base64,' + state.state.login_captcha.image;
+    $('captcha-image').classList.remove('hidden');
+  } else {
+    $('captcha-image').classList.add('hidden');
+  }
+  if (state.state.authorizing && state.state.authorization_url && !authorizationOpened) {
+    authorizationOpened = true;
+    window.open(state.state.authorization_url, '_blank');
+    $('authorization-hint').classList.remove('hidden');
+  }
+  if (!state.state.authorizing) {
+    authorizationOpened = false;
+    $('authorization-hint').classList.add('hidden');
+  }
+}
+
+function renderWork(state) {
+  const loggedIn = state.state.logged_in || state.state.local_only;
+  const captured = Boolean(state.token);
+  $('work-status').textContent = loggedIn ? (state.state.busy ? '正在处理' : captured ? '已获取' : '等待读取') : '等待登录';
+  $('work-badge').textContent = loggedIn ? (captured ? '已获取' : '待读取') : '未开始';
+  $('read-button').textContent = captured ? '重新读取' : '立即读取';
+  $('read-button').disabled = !loggedIn || state.state.busy;
+  $('token').value = state.token || '';
+  $('copy-token').disabled = !captured;
+  $('submit-button').disabled = !captured || state.state.local_only || state.state.busy || state.state.confirmation_required;
+  const select = $('candidate-select');
+  const candidates = state.state.candidates || [];
+  if (select.dataset.signature !== JSON.stringify(candidates)) {
+    select.dataset.signature = JSON.stringify(candidates);
+    select.innerHTML = '';
+    candidates.forEach((item, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = (index + 1) + ' · ' + item.source + (item.device_id ? ' · ' + item.device_id : '');
+      select.appendChild(option);
+    });
+  }
+  select.disabled = candidates.length <= 1 || state.state.busy || state.state.confirmation_required;
+  if (state.selected >= 0 && state.selected < candidates.length) select.value = String(state.selected);
+  $('confirm-panel').classList.toggle('hidden', !state.state.confirmation_required);
+  const hint = $('result-hint');
+  if (state.state.confirmation_required) hint.textContent = '检测到换绑确认，请选择确认或取消。';
+  else if (state.state.local_only) hint.textContent = '当前为仅本地模式，凭据不会上传，可复制使用。';
+  else if (state.state.submission === 'saved') hint.textContent = '凭据已保存到服务器。';
+  else hint.textContent = '当前版本暂不支持抓包模式，仅提供读取微信缓存。';
+}
+
+function render(state) {
+  lastState = state;
+  renderLogin(state);
+  renderWork(state);
+  setBusy(state);
+}
+
+async function poll() {
+  try {
+    const state = await getState();
+    render(state);
+  } catch (error) {
+    console.error(error);
+  }
+  setTimeout(poll, 500);
+}
+
+$('captcha-button').addEventListener('click', async () => {
+  try {
+    await command('login/captcha', {
+      address: $('server-address').value.trim(),
+      allowHTTP: $('allow-http').checked
+    });
+  } catch (error) {
+    $('login-notice').textContent = error.message;
+  }
+});
+
+$('login-button').addEventListener('click', async () => {
+  try {
+    editingLogin = false;
+    await command('login', {
+      address: $('server-address').value.trim(),
+      username: $('username').value.trim(),
+      password: $('password').value,
+      allowHTTP: $('allow-http').checked,
+      captchaID: lastState?.state?.login_captcha?.id || '',
+      captchaCode: $('captcha-code').value.trim()
+    });
+    $('password').value = '';
+    $('captcha-code').value = '';
+  } catch (error) {
+    $('login-notice').textContent = error.message;
+  }
+});
+
+$('browser-login-button').addEventListener('click', async () => {
+  try {
+    editingLogin = false;
+    await command('login/browser', {
+      address: $('server-address').value.trim(),
+      allowHTTP: $('allow-http').checked
+    });
+  } catch (error) {
+    $('login-notice').textContent = error.message;
+  }
+});
+
+$('local-button').addEventListener('click', async () => {
+  try {
+    editingLogin = false;
+    await command('capture/local');
+  } catch (error) {
+    $('login-notice').textContent = error.message;
+  }
+});
+
+$('read-button').addEventListener('click', async () => {
+  try {
+    await command('read');
+  } catch (error) {
+    $('result-hint').textContent = error.message;
+  }
+});
+
+$('candidate-select').addEventListener('change', async event => {
+  try {
+    await selectCandidate(Number(event.target.value));
+  } catch (error) {
+    $('result-hint').textContent = error.message;
+  }
+});
+
+$('copy-token').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('token').value);
+    $('result-hint').textContent = 'Token 已复制。';
+  } catch (error) {
+    $('result-hint').textContent = '复制失败，请手动选择复制。';
+  }
+});
+
+$('submit-button').addEventListener('click', async () => {
+  try {
+    await command('submit');
+  } catch (error) {
+    $('result-hint').textContent = error.message;
+  }
+});
+
+$('confirm-button').addEventListener('click', async () => {
+  try { await command('confirm'); } catch (error) { $('result-hint').textContent = error.message; }
+});
+
+$('cancel-button').addEventListener('click', async () => {
+  try { await command('cancel'); } catch (error) { $('result-hint').textContent = error.message; }
+});
+
+$('switch-server').addEventListener('click', () => {
+  editingLogin = true;
+  $('username').focus();
+});
+
+$('close-button').addEventListener('click', async () => {
+  try {
+    await fetch('/api/close', {method: 'POST'});
+    window.close();
+  } catch (error) {
+    console.error(error);
+  }
+});
+
+$('update-button').addEventListener('click', async () => {
+  $('update-message').textContent = '正在检查更新…';
+  try {
+    const response = await fetch('/api/update', {cache: 'no-store'});
+    if (!response.ok) throw new Error('检查失败');
+    const info = await response.json();
+    $('update-message').textContent = '最新版本：' + info.latest_version;
+  } catch (error) {
+    $('update-message').textContent = '检查更新失败';
+  }
+});
+
+poll();
+</script>
+</body>
+</html>
