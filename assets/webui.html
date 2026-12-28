@@ -153,6 +153,7 @@
       <span id="work-status">等待登录</span>
       <span id="work-badge" class="badge">未开始</span>
     </div>
+    <p id="work-message" class="notice"></p>
     <div class="actions">
       <button id="read-button" class="primary" type="button" disabled>立即读取</button>
     </div>
@@ -261,6 +262,9 @@ function renderWork(state) {
   const captured = Boolean(state.token);
   $('work-status').textContent = loggedIn ? (state.state.busy ? '正在处理' : captured ? '已获取' : '等待读取') : '等待登录';
   $('work-badge').textContent = loggedIn ? (captured ? '已获取' : '待读取') : '未开始';
+  const workMessage = $('work-message');
+  workMessage.textContent = state.error || state.state.message || '';
+  workMessage.className = 'notice' + (state.error ? ' error' : '');
   $('read-button').textContent = captured ? '重新读取' : '立即读取';
   $('read-button').disabled = !loggedIn || state.state.busy;
   $('token').value = state.token || '';
@@ -357,9 +361,11 @@ $('local-button').addEventListener('click', async () => {
 
 $('read-button').addEventListener('click', async () => {
   try {
+    $('work-message').textContent = '正在读取…';
     await command('read');
   } catch (error) {
-    $('result-hint').textContent = error.message;
+    $('work-message').textContent = error.message;
+    $('work-message').className = 'notice error';
   }
 });
 
@@ -384,16 +390,17 @@ $('submit-button').addEventListener('click', async () => {
   try {
     await command('submit');
   } catch (error) {
-    $('result-hint').textContent = error.message;
+    $('work-message').textContent = error.message;
+    $('work-message').className = 'notice error';
   }
 });
 
 $('confirm-button').addEventListener('click', async () => {
-  try { await command('confirm'); } catch (error) { $('result-hint').textContent = error.message; }
+  try { await command('confirm'); } catch (error) { $('work-message').textContent = error.message; $('work-message').className = 'notice error'; }
 });
 
 $('cancel-button').addEventListener('click', async () => {
-  try { await command('cancel'); } catch (error) { $('result-hint').textContent = error.message; }
+  try { await command('cancel'); } catch (error) { $('work-message').textContent = error.message; $('work-message').className = 'notice error'; }
 });
 
 $('switch-server').addEventListener('click', () => {
