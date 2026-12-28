@@ -110,6 +110,7 @@
   </div>
 </header>
 <main>
+  <p id="offline-notice" class="notice error hidden">工具已退出或连接中断，请重新打开“领克凭据助手”。</p>
   <section class="panel">
     <h2>登录</h2>
     <div id="login-form">
@@ -181,12 +182,15 @@
 <footer>
   <button id="update-button" class="ghost" type="button">检查更新</button>
   <span id="update-message"></span>
+  <span class="hint">点击“退出”立即结束工具；关闭本页后工具也会自动退出。</span>
 </footer>
 <script>
 const $ = id => document.getElementById(id);
 let authorizationOpened = false;
 let editingLogin = false;
 let lastState = null;
+let pollFailures = 0;
+let pollStopped = false;
 
 async function getState(wait = false) {
   const response = await fetch('/api/state' + (wait ? '?wait=1' : ''), {cache: 'no-store'});
@@ -300,11 +304,19 @@ function render(state) {
 }
 
 async function poll() {
+  if (pollStopped) return;
   try {
     const state = await getState();
+    pollFailures = 0;
+    $('offline-notice').classList.add('hidden');
     render(state);
   } catch (error) {
-    console.error(error);
+    pollFailures += 1;
+    if (pollFailures >= 6) {
+      pollStopped = true;
+      $('offline-notice').classList.remove('hidden');
+      return;
+    }
   }
   setTimeout(poll, 500);
 }
@@ -411,10 +423,13 @@ $('switch-server').addEventListener('click', () => {
 $('close-button').addEventListener('click', async () => {
   try {
     await fetch('/api/close', {method: 'POST'});
-    window.close();
   } catch (error) {
     console.error(error);
   }
+  pollStopped = true;
+  $('offline-notice').textContent = '工具已退出，可以关闭本页。';
+  $('offline-notice').classList.remove('hidden');
+  window.close();
 });
 
 $('update-button').addEventListener('click', async () => {

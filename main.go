@@ -57,6 +57,9 @@ func main() {
 	}
 	unlock, err := lockDirectory(*dir)
 	if err != nil {
+		if *web && openExistingWeb(*dir) {
+			return
+		}
 		report("工具已运行，或状态目录无法锁定。请先退出旧版工具后重试。")
 		return
 	}

@@ -24,12 +24,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: 构建并发布 Windows x64 与 macOS 程序
+  windows:
+    name: 构建 Windows x64 程序
     runs-on: windows-2022
     timeout-minutes: 20
-    permissions:
-      contents: write
     defaults:
       run:
         shell: pwsh
@@ -40,18 +38,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: 读取版本与发布参数
+      - name: 读取版本
         id: meta
-        env:
-          RELEASE_NOTES: ${{ inputs.release_notes || github.event.head_commit.message }}
         run: |
-          $taskSource = Get-Content -LiteralPath VERSION -Raw
-          $taskVersion = $taskSource.Trim()
+          $taskVersion = (Get-Content -LiteralPath VERSION -Raw).Trim()
           if ($taskVersion -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw '项目版本无效，应为 v1.0.0 格式。' }
-          if ([string]::IsNullOrWhiteSpace($env:RELEASE_NOTES)) { throw '请填写发布说明。' }
           "version=$taskVersion" >> $env:GITHUB_OUTPUT
-          "tag=$taskVersion" >> $env:GITHUB_OUTPUT
-          "file_name=LynkSignTokenHelper-windows-x64" >> $env:GITHUB_OUTPUT
 
       - name: 配置 Go
         uses: actions/setup-go@v7
@@ -71,11 +63,9 @@ jobs:
           DEFAULT_SERVER: ${{ vars.WINDOWS_HELPER_DEFAULT_SERVER }}
         run: ./build.ps1 -DefaultServer $env:DEFAULT_SERVER
 
-      - name: 打包固定名称的发布文件
+      - name: 整理 Windows 发布文件
         env:
           RELEASE_VERSION: ${{ steps.meta.outputs.version }}
-          FILE_NAME: ${{ steps.meta.outputs.file_name }}
-          RELEASE_NOTES: ${{ inputs.release_notes || github.event.head_commit.message }}
         run: |
           $taskDist = Join-Path $PWD 'dist'
           $taskSource = Join-Path $taskDist 'LynkSignTokenHelper-windows-x64.exe'
@@ -85,52 +75,133 @@ jobs:
           }
           $taskRelease = Join-Path $taskDist 'release'
           New-Item -ItemType Directory -Path $taskRelease -Force | Out-Null
-          $taskExe = Join-Path $taskRelease ($env:FILE_NAME + '.exe')
-          $taskZip = Join-Path $taskRelease ($env:FILE_NAME + '.zip')
-          $taskMacZip = Join-Path $taskRelease 'LynkSignTokenHelper-macos.zip'
-          Copy-Item -LiteralPath $taskSource -Destination $taskExe -Force
-          Copy-Item -LiteralPath (Join-Path $taskDist 'LynkSignTokenHelper-windows-x64.zip') -Destination $taskZip -Force
-          Copy-Item -LiteralPath (Join-Path $taskDist 'LynkSignTokenHelper-macos.zip') -Destination $taskMacZip -Force
-          [IO.File]::WriteAllText((Join-Path $taskRelease 'RELEASE_NOTES.md'), $env:RELEASE_NOTES, [Text.UTF8Encoding]::new($false))
+          Copy-Item -LiteralPath $taskSource -Destination (Join-Path $taskRelease 'LynkSignTokenHelper-windows-x64.exe') -Force
+          Copy-Item -LiteralPath (Join-Path $taskDist 'LynkSignTokenHelper-windows-x64.zip') -Destination (Join-Path $taskRelease 'LynkSignTokenHelper-windows-x64.zip') -Force
 
-      - name: 保存构建产物
+      - name: 保存 Windows 产物
         uses: actions/upload-artifact@v7
         with:
-          name: helper-release-${{ steps.meta.outputs.version }}
-          path: |
-            dist/release/${{ steps.meta.outputs.file_name }}.exe
-            dist/release/${{ steps.meta.outputs.file_name }}.zip
-            dist/release/LynkSignTokenHelper-macos.zip
-            dist/release/RELEASE_NOTES.md
+          name: helper-windows
+          path: dist/release/
           if-no-files-found: error
+
+  macos:
+    name: 构建 macOS 应用与 DMG
+    runs-on: macos-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: 配置 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: 检查 macOS 内核
+        run: |
+          go vet ./...
+          go test -timeout 90s -run 'TestReadMMKV|TestValidMMKVToken|TestMMKV|TestDecodeMMKVMap|TestScanBases|TestReadFromCache|TestWebUI' ./...
+
+      - name: 构建 .app 与 DMG
+        env:
+          DEFAULT_SERVER: ${{ vars.WINDOWS_HELPER_DEFAULT_SERVER }}
+        run: |
+          chmod +x ./build-macos.sh
+          ./build-macos.sh
+
+      - name: 保存 macOS 产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: helper-macos
+          path: dist/LynkSignTokenHelper-macos.dmg
+          if-no-files-found: error
+
+  release:
+    name: 发布 GitHub Release
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: 读取版本与发布参数
+        id: meta
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes || github.event.head_commit.message }}
+        run: |
+          task_version="$(tr -d '[:space:]' < VERSION)"
+          if [[ ! "$task_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo '项目版本无效，应为 v1.0.0 格式。' >&2
+            exit 1
+          fi
+          if [ -z "${RELEASE_NOTES// /}" ]; then
+            echo '请填写发布说明。' >&2
+            exit 1
+          fi
+          echo "version=$task_version" >> "$GITHUB_OUTPUT"
+          echo "tag=$task_version" >> "$GITHUB_OUTPUT"
+
+      - name: 下载双平台产物
+        uses: actions/download-artifact@v5
+        with:
+          path: dist/release
+          merge-multiple: true
+
+      - name: 核对发布文件
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes || github.event.head_commit.message }}
+        run: |
+          cd dist/release
+          for task_file in LynkSignTokenHelper-windows-x64.exe LynkSignTokenHelper-windows-x64.zip LynkSignTokenHelper-macos.dmg; do
+            if [ ! -s "$task_file" ]; then
+              echo "缺少发布文件：$task_file" >&2
+              exit 1
+            fi
+          done
+          printf '%s' "$RELEASE_NOTES" > RELEASE_NOTES.md
 
       - name: 发布 GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ steps.meta.outputs.version }}
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
-          FILE_NAME: ${{ steps.meta.outputs.file_name }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          if ($env:GITHUB_EVENT_NAME -eq 'push') {
-            $taskExistingRelease = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json tagName 2>&1
-            if ($LASTEXITCODE -eq 0) {
-              Write-Host "版本 $env:RELEASE_TAG 已发布，本次仅保存构建产物；发布新版请更新 VERSION。"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
+              echo "版本 $RELEASE_TAG 已发布，本次仅保存构建产物；发布新版请更新 VERSION。"
               exit 0
-            }
-          }
-          $taskRelease = Join-Path $PWD 'dist/release'
-          $taskArguments = @(
-            'release', 'create', $env:RELEASE_TAG,
-            '--repo', $env:GITHUB_REPOSITORY,
-            '--target', $env:GITHUB_SHA,
-            '--title', "领克凭据助手 $env:RELEASE_VERSION",
-            '--notes-file', (Join-Path $taskRelease 'RELEASE_NOTES.md')
+            fi
+          fi
+          task_arguments=(
+            release create "$RELEASE_TAG"
+            --repo "$GITHUB_REPOSITORY"
+            --target "$GITHUB_SHA"
+            --title "领克凭据助手 $RELEASE_VERSION"
+            --notes-file dist/release/RELEASE_NOTES.md
           )
-          if ($env:PRERELEASE -eq 'true') { $taskArguments += @('--prerelease','--latest=false') }
-          else { $taskArguments += '--latest' }
-          $taskArguments += (Join-Path $taskRelease ($env:FILE_NAME + '.exe'))
-          $taskArguments += (Join-Path $taskRelease ($env:FILE_NAME + '.zip'))
-          $taskArguments += (Join-Path $taskRelease 'LynkSignTokenHelper-macos.zip')
-          gh @taskArguments
-          if ($LASTEXITCODE -ne 0) { throw 'GitHub Release 发布失败，请检查运行日志；已有同名版本不会被覆盖。' }
+          if [ "$PRERELEASE" = "true" ]; then
+            task_arguments+=(--prerelease --latest=false)
+          else
+            task_arguments+=(--latest)
+          fi
+          task_arguments+=(
+            dist/release/LynkSignTokenHelper-windows-x64.exe
+            dist/release/LynkSignTokenHelper-windows-x64.zip
+            dist/release/LynkSignTokenHelper-macos.dmg
+          )
+          gh "${task_arguments[@]}"

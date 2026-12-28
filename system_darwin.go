@@ -3,10 +3,14 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -44,9 +48,39 @@ func lockDirectory(dir string) (func(), error) {
 	}, nil
 }
 
-func showDesktopError(message string) { fmt.Fprintln(os.Stderr, message) }
+// 双击 .app 启动时没有终端，错误改用系统弹窗提示。
+func showDesktopAlert(message string) {
+	script := "display alert " + appleScriptText("领克凭据助手") + " message " + appleScriptText(message) + ` buttons {"好"} default button "好"`
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := exec.CommandContext(ctx, "osascript", "-e", script).Run(); err != nil {
+		fmt.Fprintln(os.Stderr, message)
+	}
+}
 
-func showDesktopInfo(message string) { fmt.Fprintln(os.Stdout, message) }
+func appleScriptText(value string) string {
+	var builder strings.Builder
+	builder.WriteByte('"')
+	for _, symbol := range value {
+		switch symbol {
+		case '\\', '"':
+			builder.WriteByte('\\')
+			builder.WriteRune(symbol)
+		case '\n', '\r', '\t':
+			builder.WriteByte(' ')
+		default:
+			if symbol >= 0x20 {
+				builder.WriteRune(symbol)
+			}
+		}
+	}
+	builder.WriteByte('"')
+	return builder.String()
+}
+
+func showDesktopError(message string) { showDesktopAlert(message) }
+
+func showDesktopInfo(message string) { showDesktopAlert(message) }
 
 func startWatchdog(string) error { return nil }
 

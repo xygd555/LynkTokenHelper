@@ -9,8 +9,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -39,7 +42,16 @@ type webServer struct {
 	snapshot      coreSnapshot
 	snapshotReady chan struct{}
 	requestID     int64
+	lastSeen      atomic.Int64
+	done          chan struct{}
+	stopOnce      sync.Once
 }
+
+// 双击启动后没有终端可以按 Ctrl+C，网页停止轮询一段时间后自动退出。
+var (
+	webIdleTimeout = 2 * time.Minute
+	webIdleCheck   = 5 * time.Second
+)
 
 func runWeb(app *app, listener net.Listener) error {
 	commandReader, commandWriter := io.Pipe()
@@ -49,8 +61,14 @@ func runWeb(app *app, listener net.Listener) error {
 		commandsPipe:  commandWriter,
 		commands:      json.NewEncoder(commandWriter),
 		snapshotReady: make(chan struct{}, 1),
+		done:          make(chan struct{}),
 	}
-	go func() { _ = runCore(app, commandReader, snapshotWriter) }()
+	server.touch()
+	coreDone := make(chan struct{})
+	go func() {
+		defer close(coreDone)
+		_ = runCore(app, commandReader, snapshotWriter)
+	}()
 	go server.readSnapshots(snapshotReader)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", server.handleIndex)
@@ -61,12 +79,68 @@ func runWeb(app *app, listener net.Listener) error {
 	mux.HandleFunc("GET /api/update", server.handleUpdate)
 	server.listener = listener
 	address := "http://" + listener.Addr().String()
+	addressFile := webAddressPath(app.dir)
+	_ = os.WriteFile(addressFile, []byte(address), 0600)
+	defer os.Remove(addressFile)
 	fmt.Println("本地网页界面已启动：" + address)
 	if err := openBrowser(address); err != nil {
 		fmt.Println("请手动打开：" + address)
 	}
 	httpServer := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
-	return httpServer.Serve(listener)
+	served := make(chan error, 1)
+	go func() { served <- httpServer.Serve(listener) }()
+	ticker := time.NewTicker(webIdleCheck)
+	defer ticker.Stop()
+	for {
+		select {
+		case err := <-served:
+			return err
+		case <-coreDone:
+			server.stop()
+		case <-ticker.C:
+			if time.Since(time.Unix(0, server.lastSeen.Load())) > webIdleTimeout {
+				server.stop()
+			}
+		case <-server.done:
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			err := httpServer.Shutdown(ctx)
+			cancel()
+			_ = commandWriter.Close()
+			_ = snapshotWriter.Close()
+			if err != nil && err != http.ErrServerClosed {
+				return err
+			}
+			return nil
+		}
+	}
+}
+
+func (s *webServer) stop() { s.stopOnce.Do(func() { close(s.done) }) }
+
+func (s *webServer) touch() { s.lastSeen.Store(time.Now().UnixNano()) }
+
+func webAddressPath(dir string) string { return filepath.Join(dir, "web-address.txt") }
+
+// 再次双击时不重复启动内核，直接打开已在运行的界面。
+func openExistingWeb(dir string) bool {
+	raw, err := os.ReadFile(webAddressPath(dir))
+	if err != nil {
+		return false
+	}
+	address := strings.TrimSpace(string(raw))
+	if !strings.HasPrefix(address, "http://127.0.0.1:") || strings.ContainsAny(address, " \t\r\n\"'") {
+		return false
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	response, err := client.Get(address + "/api/state")
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return false
+	}
+	return openBrowser(address) == nil
 }
 
 func (s *webServer) readSnapshots(reader io.Reader) {
@@ -74,7 +148,7 @@ func (s *webServer) readSnapshots(reader io.Reader) {
 	scanner.Buffer(make([]byte, 4096), 1024*1024)
 	for scanner.Scan() {
 		var snapshot coreSnapshot
-		if json.Unmarshal(scanner.Bytes(), &snapshot) != nil {
+		if json.Unmarshal(scanner.Bytes(), &snapshot) != nil || snapshot.Type != "snapshot" {
 			continue
 		}
 		s.snapshotMu.Lock()
@@ -101,12 +175,14 @@ func (s *webServer) send(request coreRequest) error {
 }
 
 func (s *webServer) handleIndex(w http.ResponseWriter, r *http.Request) {
+	s.touch()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(webUIHTML)
 }
 
 func (s *webServer) handleState(w http.ResponseWriter, r *http.Request) {
+	s.touch()
 	if r.URL.Query().Get("wait") == "1" {
 		select {
 		case <-s.snapshotReady:
