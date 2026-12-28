@@ -1,13 +1,12 @@
 package main
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
-// existingLocalDirectories 过滤出存在、是目录且不是符号链接的绝对路径。
+// existingLocalDirectories 过滤出存在且是目录的绝对路径；符号链接会先解析到真实目录。
 func existingLocalDirectories(roots []string) []string {
 	var result []string
 	seen := map[string]bool{}
@@ -17,18 +16,22 @@ func existingLocalDirectories(roots []string) []string {
 			continue
 		}
 		clean := filepath.Clean(trimmed)
-		if seen[clean] {
-			continue
-		}
-		seen[clean] = true
 		if !filepath.IsAbs(clean) {
 			continue
 		}
-		info, err := os.Lstat(clean)
-		if err != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+		resolved, err := filepath.EvalSymlinks(clean)
+		if err != nil {
 			continue
 		}
-		result = append(result, clean)
+		info, err := os.Stat(resolved)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if seen[resolved] {
+			continue
+		}
+		seen[resolved] = true
+		result = append(result, resolved)
 	}
 	return result
 }
