@@ -76,6 +76,7 @@ namespace LynkSignTokenHelper { internal static class BuildInfo { public const s
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+chmod +x ./LynkSignTokenHelper-macos-arm64 ./LynkSignTokenHelper-macos-amd64
 case "$(uname -m)" in
   arm64) exec ./LynkSignTokenHelper-macos-arm64 --web ;;
   x86_64) exec ./LynkSignTokenHelper-macos-amd64 --web ;;
