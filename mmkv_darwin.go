@@ -17,6 +17,8 @@ func wechatScanBases() []string {
 	}
 	containerData := filepath.Join(home, "Library", "Containers", "com.tencent.xinWeChat", "Data")
 	roots := []string{
+		filepath.Join(containerData, "Documents", "app_data", "radium", "users"),
+		filepath.Join(containerData, "Documents", "app_data"),
 		filepath.Join(containerData, "Documents", "xwechat_files"),
 		filepath.Join(containerData, "Documents", "WeChat Files"),
 		filepath.Join(containerData, "Library", "Application Support", "com.tencent.xinWeChat"),
