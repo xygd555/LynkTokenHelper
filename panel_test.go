@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -55,6 +56,12 @@ func TestPanelLoginAndImportUseSessionAndCSRF(t *testing.T) {
 		}
 	}))
 	defer server.Close()
+	if runtime.GOOS != "windows" {
+		upstream, proxyErr := panelUpstream()
+		if proxyErr != nil || upstream != nil {
+			t.Fatalf("platform login unexpectedly requires Windows proxy settings: %v", proxyErr)
+		}
+	}
 	if _, err := newPanelClient(server.URL, false, nil); err == nil {
 		t.Fatal("HTTP silently accepted")
 	}
@@ -104,6 +111,19 @@ func TestPanelRedirectAndRemoteErrorCannotLeakCredentials(t *testing.T) {
 	panel, _ = newPanelClient(failure.URL, true, nil)
 	if err := panel.login(context.Background(), "tester", "private-password", "challenge", "A2B3"); err == nil || strings.Contains(err.Error(), "private-") {
 		t.Fatal("remote message leaked")
+	}
+}
+
+func TestPanelClientBypassesProxyForLoopback(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+	panel, err := newPanelClient("http://panel.invalid", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := panel.client.Transport.(*http.Transport)
+	upstream, err := transport.Proxy(httptest.NewRequest(http.MethodGet, "http://127.0.0.1/helper/callback", nil))
+	if err != nil || upstream != nil {
+		t.Fatalf("local authorization callback must bypass proxy: %v, %v", upstream, err)
 	}
 }
 

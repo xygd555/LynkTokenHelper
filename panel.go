@@ -42,7 +42,7 @@ func newPanelClient(address string, allowHTTP bool, upstream *url.URL) (*panelCl
 	}
 	jar, _ := cookiejar.New(nil)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
+	transport.Proxy = http.ProxyFromEnvironment
 	if upstream != nil {
 		transport.Proxy = http.ProxyURL(upstream)
 	}

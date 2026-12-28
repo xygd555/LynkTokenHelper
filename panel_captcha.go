@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image/png"
 	"net/url"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -28,6 +29,9 @@ type panelRetryError struct {
 func (e *panelRetryError) Error() string { return e.message }
 
 func panelUpstream() (*url.URL, error) {
+	if runtime.GOOS != "windows" {
+		return nil, nil
+	}
 	settings, err := readProxy()
 	if err != nil {
 		return nil, err
