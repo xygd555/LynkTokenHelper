@@ -180,6 +180,11 @@ func TestWebUIStopsAfterCloseAndReusesRunningInstance(t *testing.T) {
 	if openedCount < 2 {
 		t.Fatalf("再次双击未打开已运行界面，打开次数 %d", openedCount)
 	}
+	idleConnection, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer idleConnection.Close()
 	response, err := http.Post(base+"/api/close", "application/json", nil)
 	if err != nil {
 		t.Fatal(err)
